@@ -344,7 +344,7 @@ async function importAllData(input){
   }
 }
 
-window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadAgreageLS();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
+window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadProdEmailsSB();loadAgreageLS();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
 
 document.getElementById('last-upd').textContent='N-1 · '+new Date().toLocaleDateString('fr-FR');
 
@@ -4736,6 +4736,35 @@ function updateProdEmail(prod){
   if(!el) return;
   PROD_EMAILS[prod]=el.value.trim();
   saveProdEmailsLS();
+  saveProdEmailsSB();
+}
+// Les emails producteurs sont gardés dans Supabase (ligne id='prod_emails' de la table suivi_realise, aucune table à créer)
+// en plus du navigateur : ils survivent donc à un vidage de cache, un autre navigateur ou un autre poste.
+async function saveProdEmailsSB(){
+  const st=()=>document.getElementById('dash-email-status');
+  if(st()) { st().textContent='⏳ enregistrement…'; st().style.color='#888'; }
+  try{
+    await sbFetch('/rest/v1/suivi_realise','POST',{id:'prod_emails', data:PROD_EMAILS, filename:'prod_emails', weeks_done:[], updated_at:new Date().toISOString()});
+    const chk=await sbFetch('/rest/v1/suivi_realise?id=eq.prod_emails&select=data');
+    if(!chk||!chk[0]) throw new Error('relecture vide');
+    if(st()) { st().textContent='✓ enregistré (Supabase)'; st().style.color='#2E7D32'; }
+  }catch(e){
+    console.error('Supabase save error (emails):', e);
+    if(st()) { st().textContent='⚠ non enregistré en ligne (gardé dans ce navigateur seulement)'; st().style.color='#C62828'; }
+  }
+}
+async function loadProdEmailsSB(){
+  try{
+    const rows=await sbFetch('/rest/v1/suivi_realise?id=eq.prod_emails&select=data');
+    const remote=(rows&&rows[0]&&rows[0].data)||{};
+    let pushBack=false;
+    Object.keys(remote).forEach(p=>{ if(remote[p]) PROD_EMAILS[p]=remote[p]; });
+    Object.keys(PROD_EMAILS).forEach(p=>{ if(PROD_EMAILS[p] && !remote[p]) pushBack=true; });
+    saveProdEmailsLS();
+    if(pushBack) saveProdEmailsSB();
+    const el=document.getElementById('dash-email-input');
+    if(el && typeof selProd!=='undefined' && PROD_EMAILS[selProd.value]) el.value=PROD_EMAILS[selProd.value];
+  }catch(e){ console.warn('Emails producteurs : lecture Supabase impossible', e); }
 }
 
 function exportDashboardPDF(){
@@ -5738,7 +5767,7 @@ function renderDashboard(){
 
   let html='';
   html+='<div class="dash-no-print" style="background:#EBF5FB;border:1px solid #BDD7EE;border-radius:8px;padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">';
-  html+=`<div><label style="font-size:10px;color:#555;display:block">Email producteur</label><input type="email" id="dash-email-input" value="${escAttr(PROD_EMAILS[prod]||'')}" onchange="updateProdEmail('${prod}')" placeholder="email@exemple.fr" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:220px"></div>`;
+  html+=`<div><label style="font-size:10px;color:#555;display:block">Email producteur</label><input type="email" id="dash-email-input" value="${escAttr(PROD_EMAILS[prod]||'')}" onchange="updateProdEmail('${prod}')" placeholder="email@exemple.fr" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:220px"><div id="dash-email-status" style="font-size:9px;color:#888;margin-top:2px">${PROD_EMAILS[prod]?'mémorisé pour ce producteur':'à saisir une seule fois'}</div></div>`;
   html+=`<div><label style="font-size:10px;color:#555;display:block">Design</label><select onchange="setDashDesign(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px"><option value="classic"${DASH_DESIGN==='classic'?' selected':''}>Classique</option><option value="modern"${DASH_DESIGN==='modern'?' selected':''}>Moderne</option></select></div>`;
   { const allW=SUIVI_WEEKS_DONE.filter(w=>WEEKS_ALL.includes(w)).sort((a,b)=>b-a);
     html+=`<div><label style="font-size:10px;color:#555;display:block">Semaine à envoyer</label><select id="dash-week-select" onchange="setDashWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${allW.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>`; }
