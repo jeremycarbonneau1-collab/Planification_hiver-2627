@@ -5667,8 +5667,14 @@ function renderDashGaugesClassic(prod, d){
   const agr = AGREAGE_DATA.filter(l=>l.prod===prod);
   const lit = LITIGE_DATA.filter(l=>l.prod===prod);
   const st = AGREAGE_STATS[prod];
+  const SHOW_RES = false; // true = afficher aussi les « Réserves » et le taux de conformité (masqués tant que les motifs ne sont pas dans l'export)
+  const isRes = l => !l.dec || /^r[eé]serve/i.test(l.dec);
+  const agrAll = agr; const agrShown = SHOW_RES ? agr : agr.filter(l=>!isRes(l));
+  const nDecl = agr.filter(l=>/d[eé]class/i.test(l.dec||'')).length;
+  const nRefus = agr.filter(l=>/refus/i.test(l.dec||'')).length;
+  const nNonRecu = agr.filter(l=>/non re/i.test(l.dec||'')).length;
   const pctOk = st && st.n>0 ? Math.round(st.nOk/st.n*100) : null;
-  const decCnt = {}; agr.forEach(l=>{ const k=l.dec||'Réserves'; decCnt[k]=(decCnt[k]||0)+1; });
+  const decCnt = {}; agrShown.forEach(l=>{ const k=l.dec||'Réserves'; decCnt[k]=(decCnt[k]||0)+1; });
   const decCol = k => /refus/i.test(k)?['#FADBD8','#943126']:/non re/i.test(k)?['#EAECEE','#566573']:/d[eé]class/i.test(k)?['#FDEBD0','#A04000']:['#FCF3CF','#B9770E'];
   const decPills = Object.entries(decCnt).sort((a,b)=>b[1]-a[1]).map(([k,n])=>{ const c=decCol(k); return `<span style="display:inline-block;margin:0 4px 4px 0;padding:2px 8px;border-radius:10px;background:${c[0]};color:${c[1]};font-weight:700">${n} ${k.toLowerCase()}</span>`; }).join('');
   h += `<div class="tbl-card" style="padding:18px 22px;margin-top:14px">
@@ -5677,20 +5683,20 @@ function renderDashGaugesClassic(prod, d){
         <div style="font-size:30px">📋</div>
         <div style="display:flex;gap:6px;margin-top:6px">
           <div style="flex:1;background:#E8F5E9;border-radius:6px;padding:8px 4px">
-            <div style="font-size:9px;font-weight:700;color:#1B5E20">APPORTS CONFORMES</div>
-            <div style="font-size:16px;font-weight:800;color:#1B5E20">${pctOk!==null ? pctOk+'%' : '—'}</div>
+            <div style="font-size:9px;font-weight:700;color:#1B5E20">${SHOW_RES?'APPORTS CONFORMES':'APPORTS AGRÉÉS'}</div>
+            <div style="font-size:16px;font-weight:800;color:#1B5E20">${SHOW_RES ? (pctOk!==null ? pctOk+'%' : '—') : (st ? st.n.toLocaleString('fr-FR') : '—')}</div>
           </div>
           <div style="flex:1;background:#FDEBD0;border-radius:6px;padding:8px 4px">
-            <div style="font-size:9px;font-weight:700;color:#B9770E">SOUS RÉSERVES</div>
-            <div style="font-size:16px;font-weight:800;color:#B9770E">${pctOk!==null ? (100-pctOk)+'%' : '—'}</div>
+            <div style="font-size:9px;font-weight:700;color:#B9770E">${SHOW_RES?'SOUS RÉSERVES':'DÉCLASSÉS · REFUS · NON REÇUS'}</div>
+            <div style="font-size:16px;font-weight:800;color:#B9770E">${SHOW_RES ? (pctOk!==null ? (100-pctOk)+'%' : '—') : (st ? (nDecl+nRefus+nNonRecu) : '—')}</div>
           </div>
         </div>
         <div style="font-size:26px;margin-top:10px">${lit.length?'⚠️':'✅'}</div>
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS</div>
-        ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés sur la campagne — ${decPills||'aucune anomalie'}</div>` : ''}
-        ${agr.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agr.slice(-6).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agr.length>6?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agr.length-6} autre(s) anomalie(s) plus anciennes</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucune anomalie d'agréage enregistrée.</div>`}
+        ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés sur la campagne — ${decPills||'aucun déclassement, refus ni apport non reçu'}</div>` : ''}
+        ${agrShown.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agrShown.slice(-6).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agrShown.length>6?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agrShown.length-6} autre(s) plus ancien(s)</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucun déclassement, refus ni apport non reçu.</div>`}
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE LITIGE · PRODUIT · RÉSERVES OU REFUS · OBSERVATIONS</div>
