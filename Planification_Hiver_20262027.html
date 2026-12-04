@@ -5853,24 +5853,27 @@ function importAgreageFile(input){
   const reader = new FileReader();
   reader.onload = function(e){
     try {
-      const wb = XLSX.read(e.target.result, {type:'array'});
+      const wb = XLSX.read(e.target.result, {type:'array', cellDates:true});
       const ws = wb.Sheets[wb.SheetNames[0]];
       const data = XLSX.utils.sheet_to_json(ws, {header:1, defval:null});
 
       const norm = s => String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
-      let headerRowIdx=-1, colProd=-1, colVar=-1, colMotif=-1, colQte=-1, colDate=-1;
+      let headerRowIdx=-1, colProd=-1, colVar=-1, colMotif=-1, colQte=-1, colDate=-1, colDecision=-1;
       for(let r=0; r<Math.min(data.length,15); r++){
         const row=data[r]; if(!row) continue;
-        let cP=-1,cV=-1,cM=-1,cQ=-1,cD=-1;
+        let cP=-1,cV=-1,cM=-1,cQ=-1,cD=-1,cDec=-1;
         row.forEach((cell,c)=>{
           const n=norm(cell);
+          if(n.includes('code')) return;
           if(cP===-1 && (n.includes('producteur')||n==='prod'||n.includes('fournisseur')||n.includes('apporteur'))) cP=c;
-          if(cV===-1 && (n.includes('variete')||n.includes('produit')||n==='item'||n.includes('article'))) cV=c;
+          if(cV===-1 && (n.includes('sous-famille')||n.includes('sous famille')||n.includes('variete')||n.includes('produit')||n==='item')) cV=c;
           if(cM===-1 && (n.includes('motif')||n.includes('anomalie')||n.includes('defaut')||n.includes('cause')||n.includes('type')||n.includes('probleme'))) cM=c;
           if(cQ===-1 && (n.includes('quantite')||n.includes('qte')||n==='qty'||n.includes('poids')||n.includes('kg')||n.includes('nombre')||n==='nb')) cQ=c;
-          if(cD===-1 && n.includes('date')) cD=c;
+          if(cD===-1 && n.includes('date') && !n.includes('validation')) cD=c;
+          if(cDec===-1 && n.includes('decision')) cDec=c;
         });
-        if(cP>-1 && (cV>-1 || cM>-1)){ headerRowIdx=r; colProd=cP; colVar=cV; colMotif=cM; colQte=cQ; colDate=cD; break; }
+        if(cV===-1) row.forEach((cell,c)=>{ const n=norm(cell); if(cV===-1 && !n.includes('code') && n.includes('article')) cV=c; });
+        if(cP>-1 && (cV>-1 || cM>-1)){ headerRowIdx=r; colProd=cP; colVar=cV; colMotif=cM; colQte=cQ; colDate=cD; colDecision=cDec; break; }
       }
 
       if(headerRowIdx===-1){
@@ -5892,7 +5895,9 @@ function importAgreageFile(input){
         const motifRaw = colMotif>-1 ? row[colMotif] : null;
         const qteRaw = colQte>-1 ? row[colQte] : null;
         const dateRaw = colDate>-1 ? row[colDate] : null;
+        const decRaw = colDecision>-1 ? row[colDecision] : null;
         if(!varRaw && !motifRaw) continue;
+        if(decRaw && /^(accept|conforme|ok$)/.test(norm(decRaw))) continue;
 
         const prodNorm=norm(prodRaw);
         let matchedProd = allKnownProds.find(p=>{
@@ -5904,13 +5909,15 @@ function importAgreageFile(input){
 
         let matchedVar = '—';
         if(varRaw){
-          const varNorm=norm(varRaw);
-          matchedVar = varMap[varNorm] || allVars.find(v=>{ const vn=norm(v); return varNorm.includes(vn) || vn.includes(varNorm); }) || String(varRaw).trim();
+          const varNorm=norm(varRaw).replace(/\bfeui\b/g,'feuille de');
+          matchedVar = varMap[varNorm] || allVars.find(v=>{ const vn=norm(v); return varNorm.includes(vn) || (varNorm.length>=5 && vn.includes(varNorm)); }) || String(varRaw).trim();
         }
 
-        const motif = motifRaw ? String(motifRaw).trim() : 'Non précisé';
-        const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Number(qteRaw) : 1;
-        const date = dateRaw ? String(dateRaw).trim() : '';
+        const decTxt = decRaw ? String(decRaw).trim() : '';
+        const motifTxt = motifRaw ? String(motifRaw).trim() : '';
+        const motif = decTxt ? (decTxt + (motifTxt ? ' — '+motifTxt : '')) : (motifTxt || 'Non précisé');
+        const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Math.round(Number(qteRaw)*10)/10 : 1;
+        const date = dateRaw instanceof Date ? new Date(dateRaw.getTime()+12*3600e3).toLocaleDateString('fr-FR',{timeZone:'UTC'}) : (dateRaw ? String(dateRaw).trim() : '');
 
         newData.push({date, prod:matchedProd, variete:matchedVar, motif, qte});
       }
