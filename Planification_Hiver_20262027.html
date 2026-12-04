@@ -5694,10 +5694,10 @@ function renderDashGaugesClassic(prod, d){
           </div>
           <div style="flex:1;background:#FDEBD0;border-radius:6px;padding:8px 4px">
             <div style="font-size:9px;font-weight:700;color:#B9770E">${SHOW_RES?'AVEC RÉSERVE OU ANOMALIE':'DÉCLASSÉS · REFUS · NON REÇUS'}</div>
-            <div style="font-size:16px;font-weight:800;color:#B9770E">${st ? (SHOW_RES ? st.n-st.nOk : (nDecl+nRefus+nNonRecu)) : '—'}</div>
+            <div style="font-size:16px;font-weight:800;color:#B9770E">${st ? (SHOW_RES ? agr.length : (nDecl+nRefus+nNonRecu)) : '—'}</div>
           </div>
         </div>
-        <div style="font-size:26px;margin-top:10px">${lit.length?'⚠️':'✅'}</div>
+        <div style="font-size:26px;margin-top:10px">${(lit.length||nRefus||nNonRecu||nDecl)?'⚠️':'✅'}</div>
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS${wkSel!=null?' — SEMAINE '+wkSel:''}</div>
@@ -5970,7 +5970,9 @@ function importAgreageFile(input){
         const stP = stP0[semRow] = stP0[semRow] || {n:0,nOk:0,kg:0,kgOk:0};
         const isOk = !decRaw || /^(accept|conforme|ok$)/.test(norm(decRaw));
         stP.n++; stP.kg+=kgRow; if(isOk){ stP.nOk++; stP.kgOk+=kgRow; }
-        if(decRaw && isOk) continue;
+        // refus noté seulement dans le commentaire libre (ex. « ON REFUSE UN COLIS », « 2 colis refusés ») alors que la décision est Accepté/Réserves
+        const refusCommentaire = !!(motifRaw && /refus/i.test(String(motifRaw)) && !/prochain|risque|attention|si /i.test(String(motifRaw)) && !/^refus/i.test(String(decRaw||'')));
+        if(decRaw && isOk && !refusCommentaire) continue;
 
         let matchedVar = '—';
         if(varRaw){
@@ -5978,12 +5980,13 @@ function importAgreageFile(input){
           matchedVar = varMap[varNorm] || allVars.find(v=>{ const vn=norm(v); return varNorm.includes(vn) || (varNorm.length>=5 && vn.includes(varNorm)); }) || String(varRaw).trim();
         }
 
-        const decTxt = decRaw ? String(decRaw).trim() : '';
+        let decTxt = decRaw ? String(decRaw).trim() : '';
+        if(refusCommentaire) decTxt = 'Refus partiel';
         // « Défauts relevés » (structuré) : on garde le défaut et son % — « Sous-calibre (réserve, 10 %) » → « Sous-calibre 10 % »
         const defTxt = defRaw ? String(defRaw).trim().replace(/\s*\((?:r[eé]serves?|refus|d[eé]class[^,)]*)(?:,\s*([\d.,]+\s*%))?\)/gi,(m,pc)=>pc?' '+pc.replace(/\s+/g,' '):'').replace(/\s+;\s+/g,' ; ') : '';
         // « Motif » = commentaire libre de l'agréeur : on écarte les valeurs vides de sens (« . », « C », « Pas de réserve », « ok »…)
         const motifLibre = motifRaw ? String(motifRaw).trim() : '';
-        const motifUtile = (motifLibre.length>=4 && !/^(pas de r[eé]serves?|ok|fait|\.+)$/i.test(motifLibre)) ? motifLibre : '';
+        const motifUtile = (refusCommentaire || motifLibre.length>=4 && !/^(pas de r[eé]serves?|ok|fait|\.+)$/i.test(motifLibre)) ? motifLibre : '';
         const motifTxt = [defTxt, motifUtile].filter(Boolean).join(' — ');
         const motif = decTxt ? (decTxt + (motifTxt ? ' — '+motifTxt : '')) : (motifTxt || 'Non précisé');
         const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Math.round(Number(qteRaw)*10)/10 : 1;
