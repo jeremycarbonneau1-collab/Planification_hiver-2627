@@ -7167,44 +7167,52 @@ const SAL_VAR_MAP_SUIVI = {
   'ROUGETTE':'Laitue Rouge/Rougette',
   'LAITUE ROUGE':'Laitue Rouge/Rougette',
 };
-// « Mélange de feuille » : à chaque import, l'appli détecte les mélanges et demande la répartition de chaque semaine
-// (pré-remplie avec la dernière règle utilisée). Règles gardées dans le navigateur + Supabase (ligne id='melange_rules').
-let MELANGE_RULES = { 48: {rouge:5, blonde:4} };   // {semaine: {rouge, blonde}} ou {semaine: {ignore:true}}
-function melangeRule(week){
-  const r = MELANGE_RULES[week];
+// « Mélange de feuille » : la répartition dépend de l'EMBALLAGE (colis de 6, 9, 12 pièces… : 9P = 5 rouge + 4 blonde, etc.).
+// À chaque import, l'appli détecte les mélanges et demande la répartition de chaque emballage rencontré
+// (pré-remplie avec la dernière règle connue). Règles gardées dans le navigateur + Supabase (ligne id='melange_rules_pack').
+let MELANGE_RULES = { '9': {rouge:5, blonde:4} };   // {pièces par colis: {rouge, blonde}} ou {ignore:true} ; clé 'autre' = emballage non reconnu
+function melangePackKey(colis){
+  const m = String(colis==null?'':colis).toUpperCase().match(/(\d+)\s*(?:P\b|PCE|PIECE)/);
+  return m ? m[1] : 'autre';
+}
+function melangePackLabel(k){ return k==='autre' ? 'Emballage non reconnu' : k+' pièces par colis ('+k+'P)'; }
+function melangeRule(packKey){
+  const r = MELANGE_RULES[packKey];
   if(!r || r.ignore) return null;
   return [['Feuille de Chêne Rouge', +r.rouge||0], ['Feuille de Chêne Blonde', +r.blonde||0]];
 }
-function saveMelangeRulesLS(){ try{ localStorage.setItem('auribio_melange_rules', JSON.stringify(MELANGE_RULES)); }catch(e){} }
+function saveMelangeRulesLS(){ try{ localStorage.setItem('auribio_melange_rules_pack', JSON.stringify(MELANGE_RULES)); }catch(e){} }
 async function saveMelangeRulesSB(){
-  try{ await sbFetch('/rest/v1/suivi_realise','POST',{id:'melange_rules', data:MELANGE_RULES, filename:'melange_rules', weeks_done:[], updated_at:new Date().toISOString()}); }
+  try{ await sbFetch('/rest/v1/suivi_realise','POST',{id:'melange_rules_pack', data:MELANGE_RULES, filename:'melange_rules_pack', weeks_done:[], updated_at:new Date().toISOString()}); }
   catch(e){ console.error('Supabase save error (mélanges):', e); }
 }
 async function loadMelangeRules(){
-  try{ const s0=localStorage.getItem('auribio_melange_rules'); if(s0){ const d=JSON.parse(s0); if(d&&typeof d==='object') MELANGE_RULES=Object.assign(MELANGE_RULES,d); } }catch(e){}
+  try{ const s0=localStorage.getItem('auribio_melange_rules_pack'); if(s0){ const d=JSON.parse(s0); if(d&&typeof d==='object') MELANGE_RULES=Object.assign(MELANGE_RULES,d); } }catch(e){}
   try{
-    const rows=await sbFetch('/rest/v1/suivi_realise?id=eq.melange_rules&select=data');
+    const rows=await sbFetch('/rest/v1/suivi_realise?id=eq.melange_rules_pack&select=data');
     const remote=(rows&&rows[0]&&rows[0].data)||null;
     if(remote&&typeof remote==='object'){ MELANGE_RULES=Object.assign(MELANGE_RULES,remote); saveMelangeRulesLS(); }
   }catch(e){ console.warn('Règles mélange : lecture Supabase impossible', e); }
 }
-// Fenêtre de décision : une ligne par semaine contenant des mélanges dans le fichier importé
-function suiviMelangeDialog(weeks, cb){
-  // weeks : [{week, total, byProd:{prod:pcs}}]
-  const last = Object.keys(MELANGE_RULES).map(Number).sort((a,b)=>b-a).map(w=>MELANGE_RULES[w]).find(r=>r&&!r.ignore) || {rouge:5, blonde:4};
+// Fenêtre de décision : une ligne par EMBALLAGE contenant des mélanges dans le fichier importé
+function suiviMelangeDialog(packs, cb){
+  // packs : [{key, total, byProd:{prod:pcs}, weeks:[…]}]
   const old=document.getElementById('melange-modal'); if(old) old.remove();
   const e=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  let h=`<div style="background:#fff;border-radius:12px;max-width:640px;width:94%;padding:22px 24px;box-shadow:0 10px 40px rgba(0,0,0,.35);max-height:90vh;overflow:auto">
+  let h=`<div style="background:#fff;border-radius:12px;max-width:660px;width:94%;padding:22px 24px;box-shadow:0 10px 40px rgba(0,0,0,.35);max-height:90vh;overflow:auto">
     <div style="font-size:17px;font-weight:800;color:#B9770E">⚠ Mélange de feuille détecté dans cet import</div>
-    <div style="font-size:12px;color:#555;margin:6px 0 14px">Ces apports « mélange » n'ont pas de variété propre. Indique pour chaque semaine comment les répartir entre <b>Feuille de Chêne Rouge</b> et <b>Feuille de Chêne Blonde</b> (en proportion, ex. 5 et 4), ou ignore-les.</div>`;
-  weeks.forEach(w=>{
-    const cur=MELANGE_RULES[w.week]; const r=(cur&&!cur.ignore)?cur:last; const ign=!!(cur&&cur.ignore);
-    h+=`<div style="border:1px solid #F0D9B0;background:#FFF8EC;border-radius:8px;padding:10px 12px;margin-bottom:10px" data-mw="${w.week}">
-      <div style="font-weight:700;font-size:13px;color:#7A4B00">Semaine ${w.week} — ${Math.round(w.total).toLocaleString('fr-FR')} pièces</div>
-      <div style="font-size:11px;color:#777;margin:2px 0 8px">${Object.entries(w.byProd).map(([p,v])=>e(PROD_SHORT[p]||p)+' : '+Math.round(v).toLocaleString('fr-FR')).join(' · ')}</div>
+    <div style="font-size:12px;color:#555;margin:6px 0 14px">Ces apports « mélange » n'ont pas de variété propre. Indique pour <b>chaque emballage</b> la composition du colis entre <b>Feuille de Chêne Rouge</b> et <b>Feuille de Chêne Blonde</b> (ex. colis de 9 : 5 rouge + 4 blonde), ou ignore-les.</div>`;
+  packs.forEach(p=>{
+    const cur=MELANGE_RULES[p.key]; const n=parseInt(p.key,10);
+    const def=(cur&&!cur.ignore)?cur:(n?{rouge:Math.ceil(n/2),blonde:n-Math.ceil(n/2)}:{rouge:1,blonde:1});
+    const ign=!!(cur&&cur.ignore);
+    h+=`<div style="border:1px solid #F0D9B0;background:#FFF8EC;border-radius:8px;padding:10px 12px;margin-bottom:10px" data-mk="${e(p.key)}" data-n="${n||0}">
+      <div style="font-weight:700;font-size:13px;color:#7A4B00">${e(melangePackLabel(p.key))} — ${Math.round(p.total).toLocaleString('fr-FR')} pièces</div>
+      <div style="font-size:11px;color:#777;margin:2px 0 8px">${Object.entries(p.byProd).map(([pr,v])=>e(PROD_SHORT[pr]||pr)+' : '+Math.round(v).toLocaleString('fr-FR')).join(' · ')} · semaine(s) ${p.weeks.join(', ')}</div>
       <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px">
-        <label>Chêne Rouge <input type="number" min="0" step="1" value="${r.rouge}" class="mw-r" style="width:60px;padding:4px"></label>
-        <label>Chêne Blonde <input type="number" min="0" step="1" value="${r.blonde}" class="mw-b" style="width:60px;padding:4px"></label>
+        <label>Chêne Rouge <input type="number" min="0" step="1" value="${def.rouge}" class="mw-r" style="width:60px;padding:4px"></label>
+        <label>Chêne Blonde <input type="number" min="0" step="1" value="${def.blonde}" class="mw-b" style="width:60px;padding:4px"></label>
+        <span class="mw-hint" style="font-size:11px;color:#B71C1C"></span>
         <label style="color:#B71C1C"><input type="checkbox" class="mw-i"${ign?' checked':''}> Ignorer ce mélange</label>
       </div></div>`;
   });
@@ -7214,15 +7222,18 @@ function suiviMelangeDialog(weeks, cb){
   const m=document.createElement('div'); m.id='melange-modal';
   m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center';
   m.innerHTML=h; document.body.appendChild(m);
+  const hint=box=>{ const n=+box.dataset.n, ro=parseFloat(box.querySelector('.mw-r').value)||0, bl=parseFloat(box.querySelector('.mw-b').value)||0;
+    box.querySelector('.mw-hint').textContent = (n && ro+bl>0 && ro+bl!==n) ? '≠ '+n+' pièces : appliqué en proportion' : ''; };
+  m.querySelectorAll('[data-mk]').forEach(box=>{ box.querySelectorAll('input[type=number]').forEach(i=>i.oninput=()=>hint(box)); hint(box); });
   m.querySelector('#mw-cancel').onclick=()=>{ m.remove(); cb(false); };
   m.querySelector('#mw-ok').onclick=()=>{
     let bad=false;
-    m.querySelectorAll('[data-mw]').forEach(box=>{
-      const wk=parseInt(box.dataset.mw,10), ig=box.querySelector('.mw-i').checked;
+    m.querySelectorAll('[data-mk]').forEach(box=>{
+      const k=box.dataset.mk, ig=box.querySelector('.mw-i').checked;
       const ro=parseFloat(box.querySelector('.mw-r').value)||0, bl=parseFloat(box.querySelector('.mw-b').value)||0;
-      if(ig) MELANGE_RULES[wk]={ignore:true};
+      if(ig) MELANGE_RULES[k]={ignore:true};
       else if(ro+bl<=0){ bad=true; box.style.borderColor='#C62828'; }
-      else MELANGE_RULES[wk]={rouge:ro, blonde:bl};
+      else MELANGE_RULES[k]={rouge:ro, blonde:bl};
     });
     if(bad) return;
     saveMelangeRulesLS(); saveMelangeRulesSB();
@@ -7388,6 +7399,7 @@ function importSuiviFile(input) {
             if(v.includes('date') && (cols.date===undefined || v.includes('bon'))) cols.date=i;
             if(v.includes('pièces')||v.includes('pieces')||v.includes('nb_de')) cols.pcs=i;
             if(v.includes('poids')) cols.poids=i;
+            if(v.startsWith('colis')||v.startsWith('emballage')||v.startsWith('conditionnement')) cols.colis=i;
           });
           break;
         }
@@ -7436,13 +7448,15 @@ function importSuiviFile(input) {
           const pcs = parseFloat(row[cols.pcs]||0) || 0;
           if(pcs <= 0) continue;
           const isMixte = /MIXTE/.test(varUp) || /MIXTE/.test(prod);
-          const melRule = /MELANGE/.test(varUp) ? melangeRule(semaine) : null;
+          const melPack = melangePackKey(cols.colis!==undefined ? row[cols.colis] : '');
+          const melRule = /MELANGE/.test(varUp) ? melangeRule(melPack) : null;
           let targets;
           if(melRule){
             const totW = melRule.reduce((a,x)=>a+x[1],0) || 1;
             targets = melRule.map(x=>({v:x[0], vol:pcs*x[1]/totW}));
-            const k = (PROD_SHORT[apporteur]||apporteur)+' S'+semaine;
-            rep.melanges[k] = (rep.melanges[k]||0) + pcs;
+            const k = (PROD_SHORT[apporteur]||apporteur)+' S'+semaine+' · '+(melPack==='autre'?'emballage ?':melPack+'P');
+            if(!rep.melanges[k]) rep.melanges[k]={pcs:0, rule:MELANGE_RULES[melPack].rouge+' rouge / '+MELANGE_RULES[melPack].blonde+' blonde'};
+            rep.melanges[k].pcs += pcs;
           } else if(isMixte){
             const vars = suiviMixteVarietes(apporteur, varUp, semaine);
             if(!vars.length){ skipV(); continue; }
@@ -7528,10 +7542,12 @@ function importSuiviFile(input) {
         if(!wk||isNaN(wk)) continue;
         const ap=normalizeProdName(String(row[cols.apporteur]).trim());
         if(!PREV_IMPORT[ap] && ![...ACTIVE_PRODS,...NEG_PRODS].includes(ap)) continue;
-        if(!melW[wk]) melW[wk]={week:wk,total:0,byProd:{}};
-        melW[wk].total+=pcs; melW[wk].byProd[ap]=(melW[wk].byProd[ap]||0)+pcs;
+        const key=melangePackKey(cols.colis!==undefined ? row[cols.colis] : '');
+        if(!melW[key]) melW[key]={key,total:0,byProd:{},weeks:[]};
+        melW[key].total+=pcs; melW[key].byProd[ap]=(melW[key].byProd[ap]||0)+pcs;
+        if(!melW[key].weeks.includes(wk)) melW[key].weeks.push(wk);
       }
-      const melList=Object.values(melW).sort((a,b)=>a.week-b.week);
+      const melList=Object.values(melW).sort((a,b)=>(parseInt(a.key)||999)-(parseInt(b.key)||999));
       if(!melList.length) _doImport();
       else {
         document.getElementById('suivi-status').textContent='⚠ Mélange de feuille détecté — choisis la répartition…';
@@ -7564,7 +7580,7 @@ function suiviImportReportHtml(){
   const li=(o)=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<li>${e(k)} — ${n} ligne(s)</li>`).join('');
   let h=`<div style="font-size:11px;color:#2E7D32;margin-top:4px">📥 ${e(r.file)} : ${r.rows} lignes lues · <b>${r.kept} retenues</b> (produits de la campagne) · semaines S${r.weeks.join(', S')}${r.merged?' · fusionné avec les semaines déjà chargées':''}</div>`;
   const parts=[];
-  if(r.melanges && Object.keys(r.melanges).length) parts.push(`<li style="color:#B9770E"><b>⚠ « Mélange de feuille »</b> réparti entre Feuille de Chêne Rouge et Blonde selon ta saisie (${Object.entries(r.melanges).map(([k,v])=>{ const wk=parseInt(String(k).split(' S')[1],10); const q=MELANGE_RULES[wk]; return e(k)+' : '+Math.round(v)+' pcs'+(q&&!q.ignore?' → '+q.rouge+' rouge / '+q.blonde+' blonde':''); }).join(' ; ')})</li>`);
+  if(r.melanges && Object.keys(r.melanges).length) parts.push(`<li style="color:#B9770E"><b>⚠ « Mélange de feuille »</b> réparti entre Feuille de Chêne Rouge et Blonde selon l'emballage : ${Object.entries(r.melanges).map(([k,v])=>e(k)+' : '+Math.round(v.pcs)+' pcs → '+e(v.rule)).join(' ; ')}</li>`);
   if(r.mixtes.length) parts.push(`<li><b>${r.mixtes.length} apport(s) « mixte »</b> répartis à parts égales : ${r.mixtes.map(m=>`${e(PROD_SHORT[m.prod]||m.prod)} S${m.week} (${Math.round(m.pcs)} pcs → ${m.vars.join(' / ')})`).join(' ; ')}</li>`);
   if(r.modeSplit) parts.push(`<li>${r.modeSplit} ligne(s) planifiées en plein champ ET en serre la même semaine : réparties au prorata du planning</li>`);
   const nUnp=Object.keys(r.unplanned||{}).length;
