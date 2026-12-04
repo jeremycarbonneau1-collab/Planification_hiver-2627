@@ -5485,9 +5485,9 @@ function getFicheBarData(prod, wk){
   return rows.slice(0,8);
 }
 // ── Design alternatif « Moderne » (choix dans le menu "Design" du tableau de bord) ──
-let DASH_DESIGN = 'classic';
-try{ DASH_DESIGN = localStorage.getItem('dash_design') || 'classic'; }catch(e){}
-function setDashDesign(v){ DASH_DESIGN=v; try{ localStorage.setItem('dash_design',v); }catch(e){} renderDashboard(); }
+let DASH_DESIGN = 'modern';
+try{ DASH_DESIGN = localStorage.getItem('dash_design_v2') || 'modern'; }catch(e){}
+function setDashDesign(v){ DASH_DESIGN=v; try{ localStorage.setItem('dash_design_v2',v); }catch(e){} renderDashboard(); }
 function renderDashGauges(prod, d){
   return DASH_DESIGN==='modern' ? renderDashGaugesModern(prod, d) : renderDashGaugesClassic(prod, d);
 }
