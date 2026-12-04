@@ -1200,7 +1200,7 @@ function importProducerFile(input) {
         'roquette - kg':'JP Roquette',
         'radis long rose - botte':'Radis Long','radis long':'Radis Long',
         'radis rond rouge - botte':'Radis Rond','radis rond':'Radis Rond',
-        'radis multicolores - botte':'Radis Multicolore',
+        'radis multicolores - botte':'Radis Multicolore','radis multicolore - botte':'Radis Multicolore','radis multicolore':'Radis Multicolore','radis multicolores':'Radis Multicolore',
         'salade mâche - kg':'Mâche','mâche - kg':'Mâche','mache - kg':'Mâche','mâche':'Mâche',
         'brocolis':'Brocolis','brocolis - kg':'Brocolis','chou brocoli':'Brocolis',
         'chou fleur - pce':'Chou Fleur','chou fleur':'Chou Fleur','chou fleur blanc - pce':'Chou Fleur',
@@ -7546,6 +7546,20 @@ function importSuiviFile(input) {
         if(!melW[key]) melW[key]={key,total:0,byProd:{},weeks:[]};
         melW[key].total+=pcs; melW[key].byProd[ap]=(melW[key].byProd[ap]||0)+pcs;
         if(!melW[key].weeks.includes(wk)) melW[key].weeks.push(wk);
+      }
+      // Garde-fou : un fichier qui commence en milieu de semaine remplacerait une semaine déjà complète par une version partielle
+      let firstDt=null;
+      for(let r=headerRow+1; r<rows.length; r++){
+        const row=rows[r]; if(!row||!row[cols.apporteur]||cols.date===undefined) continue;
+        const dt=parseDateBon(row[cols.date]); if(dt && (!firstDt || dt<firstDt)) firstDt=dt;
+      }
+      if(firstDt){
+        const fw=isoWeekFromDate(firstDt);
+        const lateDays=(firstDt.getUTCDay()+6)%7;   // jours écoulés depuis le lundi (dates en UTC)
+        if(lateDays>=1 && (SUIVI_WEEKS_DONE||[]).includes(fw)){
+          const ok=confirm('⚠ Ce fichier commence le '+firstDt.toLocaleDateString('fr-FR',{timeZone:'UTC'})+' : la semaine '+fw+' y est INCOMPLÈTE (il manque '+lateDays+' jour(s) depuis le lundi).\n\nLa semaine '+fw+' déjà enregistrée sera REMPLACÉE par cette version partielle et les apports du début de semaine seront perdus.\n\nOK = importer quand même · Annuler = abandonner (réexporte la semaine complète)');
+          if(!ok){ document.getElementById('suivi-status').textContent='Import annulé : semaine '+fw+' incomplète dans le fichier'; input.value=''; return; }
+        }
       }
       const melList=Object.values(melW).sort((a,b)=>(parseInt(a.key)||999)-(parseInt(b.key)||999));
       if(!melList.length) _doImport();
