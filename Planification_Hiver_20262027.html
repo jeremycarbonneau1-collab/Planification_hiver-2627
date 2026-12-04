@@ -5079,14 +5079,15 @@ async function sendDashboardPdfN8n(prod, btn){
     const subject=`Tableau de bord ${pname}${d.prodLastWeek?' — Semaine S'+d.prodLastWeek:''} — UNI-VERT`;
     const body=buildDashboardMailBody(prod);
     const filename=`Tableau_de_bord_${pname.replace(/[^a-z0-9]+/gi,'_')}.pdf`;
+    const bodyHtml='<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;color:#222">'+String(body).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')+'</div>';
     if(btn) btn.textContent='⏳ Envoi...';
     const resp=await fetch(N8N_DASHBOARD_EMAIL_WEBHOOK,{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({to:email,prod:pname,subject,body,filename,pdfBase64})
+      body:JSON.stringify({token:N8N_DASHBOARD_EMAIL_TOKEN,to:email,cc:DASH_MAIL_CC,prod:pname,subject,html:bodyHtml,filename,pdf_base64:pdfBase64})
     });
     if(!resp.ok) throw new Error(`Webhook n8n : HTTP ${resp.status} — ${await resp.text()}`);
-    if(btn){ btn.textContent='✓ Envoyé !'; setTimeout(()=>{btn.textContent=origLabel;btn.disabled=false;},2500); }
+    if(btn){ btn.textContent='✓ Envoyé à '+email+(DASH_MAIL_CC?' (cc '+DASH_MAIL_CC+')':''); setTimeout(()=>{btn.textContent=origLabel;btn.disabled=false;},4000); }
   }catch(e){
     console.error('sendDashboardPdfN8n',e);
     alert('Erreur lors de l\'envoi du PDF : '+e.message);
@@ -5768,6 +5769,7 @@ function renderDashboard(){
   let html='';
   html+='<div class="dash-no-print" style="background:#EBF5FB;border:1px solid #BDD7EE;border-radius:8px;padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">';
   html+=`<div><label style="font-size:10px;color:#555;display:block">Email producteur</label><input type="email" id="dash-email-input" value="${escAttr(PROD_EMAILS[prod]||'')}" onchange="updateProdEmail('${prod}')" placeholder="email@exemple.fr" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:220px"><div id="dash-email-status" style="font-size:9px;color:#888;margin-top:2px">${PROD_EMAILS[prod]?'mémorisé pour ce producteur':'à saisir une seule fois'}</div></div>`;
+  html+=`<div><label style="font-size:10px;color:#555;display:block">Copie (CC) — tous les envois</label><input type="email" id="dash-cc-input" value="${escAttr(DASH_MAIL_CC)}" onchange="updateDashMailCc()" placeholder="ex. nordine@uni-vert.com" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:200px"></div>`;
   html+=`<div><label style="font-size:10px;color:#555;display:block">Design</label><select onchange="setDashDesign(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px"><option value="classic"${DASH_DESIGN==='classic'?' selected':''}>Classique</option><option value="modern"${DASH_DESIGN==='modern'?' selected':''}>Moderne</option></select></div>`;
   { const allW=SUIVI_WEEKS_DONE.filter(w=>WEEKS_ALL.includes(w)).sort((a,b)=>b-a);
     html+=`<div><label style="font-size:10px;color:#555;display:block">Semaine à envoyer</label><select id="dash-week-select" onchange="setDashWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${allW.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>`; }
@@ -5777,7 +5779,7 @@ function renderDashboard(){
   html+=`<button onclick="openDashboardInOutlook('${prod}', this, 'eml')" style="padding:8px 16px;background:#0072C6;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600" title="Télécharge un brouillon Outlook (.eml) avec le PDF joint : double-cliquez dessus pour l'ouvrir">✉️ Ouvrir dans Outlook (PDF joint)</button>`;
   html+=`<button onclick="openDashboardInOutlook('${prod}', this, 'share')" style="padding:8px 12px;background:#fff;color:#0072C6;border:1px solid #0072C6;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600" title="Ouvre le menu de partage de Windows/Mac : choisissez Outlook, le PDF est déjà joint (sans téléchargement)">Partager vers Outlook (sans téléchargement)</button>`;
   html+=`<button onclick="openDashboardInOutlook('${prod}', this, 'mailto')" style="padding:8px 12px;background:#fff;color:#0072C6;border:1px solid #0072C6;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600" title="Plan B : ouvre Outlook avec le texte et télécharge le PDF à glisser dans le mail">Plan B : mail + PDF à joindre</button>`;
-  html+=`<button onclick="sendDashboardPdfN8n('${prod}', this)" style="padding:8px 16px;background:#0072C6;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">📤 Envoyer par email (Outlook)</button>`;
+  html+=`<button onclick="sendDashboardPdfN8n('${prod}', this)" style="padding:8px 16px;background:#0072C6;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">📤 Envoyer par mail (Gmail UNI-VERT)</button>`;
   html+='<div style="font-size:10px;color:#888;max-width:260px">Le PDF s\'obtient via "Exporter en PDF" (destination "Enregistrer en PDF" dans la fenêtre d\'impression). L\'Excel se télécharge directement (fichier .xlsx multi-onglets à joindre à l\'email du producteur). L\'email pré-rempli un brouillon (sans pièce jointe) — joignez le PDF ou l\'Excel manuellement. "Envoyer par email (Outlook)" génère le PDF automatiquement et l\'envoie directement au producteur via n8n/Outlook (nécessite l\'email renseigné et le webhook n8n configuré).</div>';
   html+='</div>';
 
@@ -6714,7 +6716,11 @@ const SB_KEY = 'sb_publishable_37GU2TFR5uWfx8H3FZN80Q_FGBokRpN';
 // ⚠️ À REMPLACER : URL du webhook n8n (nœud Webhook, méthode POST) qui reçoit {to, prod, subject, body,
 // filename, pdfBase64} et envoie l'email via le nœud Microsoft Outlook. Voir le workflow n8n fourni à
 // côté de ce fichier ("Envoi PDF Tableau de bord - Outlook.json").
-const N8N_DASHBOARD_EMAIL_WEBHOOK = 'https://VOTRE-N8N.example.com/webhook/dashboard-pdf-email';
+const N8N_DASHBOARD_EMAIL_WEBHOOK = 'https://n8n.srv1745823.hstgr.cloud/webhook/planif-hiver-envoi-mail';
+const N8N_DASHBOARD_EMAIL_TOKEN = 'UV-HIVER-2627-mail-9f3c7a52e1b84d06';
+let DASH_MAIL_CC = '';
+try{ DASH_MAIL_CC = localStorage.getItem('auribio_dash_mail_cc')||''; }catch(e){}
+function updateDashMailCc(){ const el=document.getElementById('dash-cc-input'); if(!el) return; DASH_MAIL_CC=el.value.trim(); try{ localStorage.setItem('auribio_dash_mail_cc',DASH_MAIL_CC); }catch(e){} }
 
 async function sbFetch(path, method='GET', body=null) {
   const opts = {
