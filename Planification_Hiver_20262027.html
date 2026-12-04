@@ -5666,8 +5666,11 @@ function renderDashGaugesClassic(prod, d){
   // ── Conformité (agréage) & litiges, façon fiche Excel ──
   const agr = AGREAGE_DATA.filter(l=>l.prod===prod);
   const lit = LITIGE_DATA.filter(l=>l.prod===prod);
-  const nOkAgr = agr.filter(l=>/conforme/i.test(l.motif||'')).length;
-  const pctConforme = agr.length ? Math.round((agr.length-agr.length)/1) : null; // placeholder si aucune donnée de taux dédiée
+  const st = AGREAGE_STATS[prod];
+  const pctOk = st && st.n>0 ? Math.round(st.nOk/st.n*100) : null;
+  const decCnt = {}; agr.forEach(l=>{ const k=l.dec||'Réserves'; decCnt[k]=(decCnt[k]||0)+1; });
+  const decCol = k => /refus/i.test(k)?['#FADBD8','#943126']:/non re/i.test(k)?['#EAECEE','#566573']:/d[eé]class/i.test(k)?['#FDEBD0','#A04000']:['#FCF3CF','#B9770E'];
+  const decPills = Object.entries(decCnt).sort((a,b)=>b[1]-a[1]).map(([k,n])=>{ const c=decCol(k); return `<span style="display:inline-block;margin:0 4px 4px 0;padding:2px 8px;border-radius:10px;background:${c[0]};color:${c[1]};font-weight:700">${n} ${k.toLowerCase()}</span>`; }).join('');
   h += `<div class="tbl-card" style="padding:18px 22px;margin-top:14px">
     <div style="display:flex;gap:18px;flex-wrap:wrap">
       <div style="flex-shrink:0;width:150px;text-align:center">
@@ -5675,18 +5678,19 @@ function renderDashGaugesClassic(prod, d){
         <div style="display:flex;gap:6px;margin-top:6px">
           <div style="flex:1;background:#E8F5E9;border-radius:6px;padding:8px 4px">
             <div style="font-size:9px;font-weight:700;color:#1B5E20">APPORTS CONFORMES</div>
-            <div style="font-size:16px;font-weight:800;color:#1B5E20">${agr.length+lit.length>0 ? Math.round((1-(lit.length/(agr.length+lit.length||1)))*100)+'%' : '—'}</div>
+            <div style="font-size:16px;font-weight:800;color:#1B5E20">${pctOk!==null ? pctOk+'%' : '—'}</div>
           </div>
           <div style="flex:1;background:#FDEBD0;border-radius:6px;padding:8px 4px">
             <div style="font-size:9px;font-weight:700;color:#B9770E">SOUS RÉSERVES</div>
-            <div style="font-size:16px;font-weight:800;color:#B9770E">${agr.length+lit.length>0 ? Math.round((lit.length/(agr.length+lit.length||1))*100)+'%' : '—'}</div>
+            <div style="font-size:16px;font-weight:800;color:#B9770E">${pctOk!==null ? (100-pctOk)+'%' : '—'}</div>
           </div>
         </div>
         <div style="font-size:26px;margin-top:10px">${lit.length?'⚠️':'✅'}</div>
       </div>
       <div style="flex:1;min-width:260px">
-        <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · CONFORMITÉ · OBSERVATIONS</div>
-        ${agr.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agr.slice(-6).reverse().map(l=>`<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:#FCF3CF;color:#B9770E;font-weight:700">RESERVES</td><td style="padding:3px">${l.motif}</td></tr>`).join('')}</tbody></table>` : `<div style="font-size:11px;color:#1B5E20">✅ Aucune anomalie d'agréage enregistrée.</div>`}
+        <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS</div>
+        ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés sur la campagne — ${decPills||'aucune anomalie'}</div>` : ''}
+        ${agr.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agr.slice(-6).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agr.length>6?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agr.length-6} autre(s) anomalie(s) plus anciennes</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucune anomalie d'agréage enregistrée.</div>`}
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE LITIGE · PRODUIT · RÉSERVES OU REFUS · OBSERVATIONS</div>
@@ -5801,6 +5805,10 @@ function renderDashboard(){
 // ══════════════════════════════════════════════
 // Chaque ligne d'anomalie détectée : {date, prod, variete, motif, qte}
 let AGREAGE_DATA = [];
+let AGREAGE_STATS = {}; // par producteur : {n, nOk, kg, kgOk} sur TOUTES les lignes agréées (acceptées ou non)
+function saveAgreageStatsLS(){ try{ localStorage.setItem('auribio_agreage_stats', JSON.stringify(AGREAGE_STATS)); }catch(e){} }
+function loadAgreageStatsLS(){ try{ const s=localStorage.getItem('auribio_agreage_stats'); if(s){ const d=JSON.parse(s); if(d&&typeof d==='object') AGREAGE_STATS=d; } }catch(e){} }
+loadAgreageStatsLS();
 
 function saveAgreageLS(){ try{ localStorage.setItem('auribio_agreage', JSON.stringify(AGREAGE_DATA)); }catch(e){} }
 function loadAgreageLS(){ try{ const s=localStorage.getItem('auribio_agreage'); if(s){ const d=JSON.parse(s); if(Array.isArray(d)) AGREAGE_DATA=d; } }catch(e){} }
@@ -5812,7 +5820,7 @@ function deleteAgreageLine(idx){
 }
 
 function resetAgreageData(){
-  AGREAGE_DATA=[];
+  AGREAGE_DATA=[]; AGREAGE_STATS={}; saveAgreageStatsLS();
   saveAgreageLS();
   renderAgreage();
 }
@@ -5886,7 +5894,7 @@ function importAgreageFile(input){
       allVars.forEach(v=>{ varMap[norm(v)]=v; });
       const allKnownProds=[...ACTIVE_PRODS,...NEG_PRODS];
 
-      const newData=[];
+      const newData=[]; const newStats={};
       for(let r=headerRowIdx+1; r<data.length; r++){
         const row=data[r]; if(!row) continue;
         const prodRaw=row[colProd];
@@ -5897,15 +5905,18 @@ function importAgreageFile(input){
         const dateRaw = colDate>-1 ? row[colDate] : null;
         const decRaw = colDecision>-1 ? row[colDecision] : null;
         if(!varRaw && !motifRaw) continue;
-        if(decRaw && /^(accept|conforme|ok$)/.test(norm(decRaw))) continue;
-
-        const prodNorm=norm(prodRaw);
+        const prodNorm=norm(normalizeProdName(prodRaw));
         let matchedProd = allKnownProds.find(p=>{
           const pClean = norm(p).replace(/(earl|scea|sa|ei|sarl|gaec|sas)$/,'').trim();
           const nClean = prodNorm.replace(/(earl|scea|sa|ei|sarl|gaec|sas)$/,'').trim();
           return norm(p)===prodNorm || pClean===nClean || prodNorm.includes(pClean) || pClean.includes(prodNorm);
         });
         if(!matchedProd) matchedProd = String(prodRaw).trim().toUpperCase();
+        const kgRow = (qteRaw!=null && !isNaN(qteRaw)) ? Number(qteRaw) : 0;
+        const stP = newStats[matchedProd] = newStats[matchedProd] || {n:0,nOk:0,kg:0,kgOk:0};
+        const isOk = !decRaw || /^(accept|conforme|ok$)/.test(norm(decRaw));
+        stP.n++; stP.kg+=kgRow; if(isOk){ stP.nOk++; stP.kgOk+=kgRow; }
+        if(decRaw && isOk) continue;
 
         let matchedVar = '—';
         if(varRaw){
@@ -5919,9 +5930,10 @@ function importAgreageFile(input){
         const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Math.round(Number(qteRaw)*10)/10 : 1;
         const date = dateRaw instanceof Date ? new Date(dateRaw.getTime()+12*3600e3).toLocaleDateString('fr-FR',{timeZone:'UTC'}) : (dateRaw ? String(dateRaw).trim() : '');
 
-        newData.push({date, prod:matchedProd, variete:matchedVar, motif, qte});
+        newData.push({date, prod:matchedProd, variete:matchedVar, motif, qte, dec:decTxt, obs:motifTxt});
       }
 
+      AGREAGE_STATS = newStats; saveAgreageStatsLS();
       AGREAGE_DATA = newData; // un import = la référence à jour (remplace le précédent)
       saveAgreageLS();
       if(statusEl) statusEl.textContent = `✓ ${newData.length} ligne(s) d'anomalie importée(s)`;
