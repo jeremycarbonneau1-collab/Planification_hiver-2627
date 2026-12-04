@@ -5664,9 +5664,11 @@ function renderDashGaugesClassic(prod, d){
   h += `</div>`; // fin tbl-card en-tête/jauges
 
   // ── Conformité (agréage) & litiges, façon fiche Excel ──
-  const agr = AGREAGE_DATA.filter(l=>l.prod===prod);
+  const wkSel = d.prodLastWeek;
+  const agr = AGREAGE_DATA.filter(l=>l.prod===prod && wkSel!=null && agrSem(l)===wkSel);
   const lit = LITIGE_DATA.filter(l=>l.prod===prod);
-  const st = AGREAGE_STATS[prod];
+  const stW = (AGREAGE_STATS[prod]||{})[wkSel];
+  const st = stW && stW.n!==undefined ? stW : null;
   const SHOW_RES = false; // true = afficher aussi les « Réserves » et le taux de conformité (masqués tant que les motifs ne sont pas dans l'export)
   const isRes = l => !l.dec || /^r[eé]serve/i.test(l.dec);
   const agrAll = agr; const agrShown = SHOW_RES ? agr : agr.filter(l=>!isRes(l));
@@ -5694,9 +5696,9 @@ function renderDashGaugesClassic(prod, d){
         <div style="font-size:26px;margin-top:10px">${lit.length?'⚠️':'✅'}</div>
       </div>
       <div style="flex:1;min-width:260px">
-        <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS</div>
-        ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés sur la campagne — ${decPills||'aucun déclassement, refus ni apport non reçu'}</div>` : ''}
-        ${agrShown.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agrShown.slice(-6).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agrShown.length>6?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agrShown.length-6} autre(s) plus ancien(s)</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucun déclassement, refus ni apport non reçu.</div>`}
+        <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS${wkSel!=null?' — SEMAINE '+wkSel:''}</div>
+        ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés en S${wkSel} — ${decPills||'aucun déclassement, refus ni apport non reçu'}</div>` : ''}
+        ${agrShown.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agrShown.slice(-8).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agrShown.length>8?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agrShown.length-8} autre(s) cette semaine</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucun déclassement, refus ni apport non reçu${wkSel!=null?' en S'+wkSel:''}.</div>`}
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE LITIGE · PRODUIT · RÉSERVES OU REFUS · OBSERVATIONS</div>
@@ -5811,6 +5813,11 @@ function renderDashboard(){
 // ══════════════════════════════════════════════
 // Chaque ligne d'anomalie détectée : {date, prod, variete, motif, qte}
 let AGREAGE_DATA = [];
+function agrSem(l){
+  if(l.sem!=null) return l.sem;
+  const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(l.date||'').trim());
+  return m ? isoWeekFromDate(new Date(Date.UTC(+m[3],+m[2]-1,+m[1],12))) : null;
+}
 let AGREAGE_STATS = {}; // par producteur : {n, nOk, kg, kgOk} sur TOUTES les lignes agréées (acceptées ou non)
 function saveAgreageStatsLS(){ try{ localStorage.setItem('auribio_agreage_stats', JSON.stringify(AGREAGE_STATS)); }catch(e){} }
 function loadAgreageStatsLS(){ try{ const s=localStorage.getItem('auribio_agreage_stats'); if(s){ const d=JSON.parse(s); if(d&&typeof d==='object') AGREAGE_STATS=d; } }catch(e){} }
@@ -5919,7 +5926,9 @@ function importAgreageFile(input){
         });
         if(!matchedProd) matchedProd = String(prodRaw).trim().toUpperCase();
         const kgRow = (qteRaw!=null && !isNaN(qteRaw)) ? Number(qteRaw) : 0;
-        const stP = newStats[matchedProd] = newStats[matchedProd] || {n:0,nOk:0,kg:0,kgOk:0};
+        const semRow = dateRaw instanceof Date ? isoWeekFromDate(new Date(dateRaw.getTime()+12*3600e3)) : agrSem({date:String(dateRaw||'')});
+        const stP0 = newStats[matchedProd] = newStats[matchedProd] || {};
+        const stP = stP0[semRow] = stP0[semRow] || {n:0,nOk:0,kg:0,kgOk:0};
         const isOk = !decRaw || /^(accept|conforme|ok$)/.test(norm(decRaw));
         stP.n++; stP.kg+=kgRow; if(isOk){ stP.nOk++; stP.kgOk+=kgRow; }
         if(decRaw && isOk) continue;
@@ -5936,7 +5945,7 @@ function importAgreageFile(input){
         const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Math.round(Number(qteRaw)*10)/10 : 1;
         const date = dateRaw instanceof Date ? new Date(dateRaw.getTime()+12*3600e3).toLocaleDateString('fr-FR',{timeZone:'UTC'}) : (dateRaw ? String(dateRaw).trim() : '');
 
-        newData.push({date, prod:matchedProd, variete:matchedVar, motif, qte, dec:decTxt, obs:motifTxt});
+        newData.push({date, sem:semRow, prod:matchedProd, variete:matchedVar, motif, qte, dec:decTxt, obs:motifTxt});
       }
 
       AGREAGE_STATS = newStats; saveAgreageStatsLS();
