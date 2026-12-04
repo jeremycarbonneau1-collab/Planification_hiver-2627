@@ -344,7 +344,7 @@ async function importAllData(input){
   }
 }
 
-window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadProdEmailsSB();loadMelangeRules();loadAgreageLS();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
+window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadProdEmailsSB();loadMelangeRules();loadAgreageLS();loadAgreageSB();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
 
 document.getElementById('last-upd').textContent='N-1 · '+new Date().toLocaleDateString('fr-FR');
 
@@ -5669,7 +5669,7 @@ function renderDashGaugesClassic(prod, d){
   const lit = LITIGE_DATA.filter(l=>l.prod===prod);
   const stW = (AGREAGE_STATS[prod]||{})[wkSel];
   const st = stW && stW.n!==undefined ? stW : null;
-  const SHOW_RES = false; // true = afficher aussi les « Réserves » et le taux de conformité (masqués tant que les motifs ne sont pas dans l'export)
+  const SHOW_RES = true; // true = afficher aussi les « Réserves » (avec leurs défauts relevés) ; false = seulement déclassements/refus/non reçus
   const isRes = l => !l.dec || /^r[eé]serve/i.test(l.dec);
   const agrAll = agr; const agrShown = SHOW_RES ? agr : agr.filter(l=>!isRes(l));
   const nDecl = agr.filter(l=>/d[eé]class/i.test(l.dec||'')).length;
@@ -5678,6 +5678,10 @@ function renderDashGaugesClassic(prod, d){
   const pctOk = st && st.n>0 ? Math.round(st.nOk/st.n*100) : null;
   const decCnt = {}; agrShown.forEach(l=>{ const k=l.dec||'Réserves'; decCnt[k]=(decCnt[k]||0)+1; });
   const decCol = k => /refus/i.test(k)?['#FADBD8','#943126']:/non re/i.test(k)?['#EAECEE','#566573']:/d[eé]class/i.test(k)?['#FDEBD0','#A04000']:['#FCF3CF','#B9770E'];
+  const sevOrd = k => /refus/i.test(k)?0:/non re/i.test(k)?1:/d[eé]class/i.test(k)?2:3;
+  const grpMap = {};
+  agrShown.forEach(l=>{ const dec=l.dec||'Réserves', obs=(l.obs!==undefined?l.obs:l.motif)||''; const key=dec+'|'+l.variete+'|'+obs; const g=grpMap[key]=grpMap[key]||{dec,variete:l.variete,obs,n:0,dts:[]}; g.n++; if(l.date && !g.dts.includes(l.date)) g.dts.push(l.date); });
+  const agrGroups = Object.values(grpMap).map(g=>{ const ds=g.dts.map(x=>x.slice(0,5)); g.dates = ds.length===0?'—':ds.length===1?g.dts[0]:ds[0]+' → '+ds[ds.length-1]; return g; }).sort((a,b)=>sevOrd(a.dec)-sevOrd(b.dec)||b.n-a.n);
   const decPills = Object.entries(decCnt).sort((a,b)=>b[1]-a[1]).map(([k,n])=>{ const c=decCol(k); return `<span style="display:inline-block;margin:0 4px 4px 0;padding:2px 8px;border-radius:10px;background:${c[0]};color:${c[1]};font-weight:700">${n} ${k.toLowerCase()}</span>`; }).join('');
   h += `<div class="tbl-card" style="padding:18px 22px;margin-top:14px">
     <div style="display:flex;gap:18px;flex-wrap:wrap">
@@ -5685,12 +5689,12 @@ function renderDashGaugesClassic(prod, d){
         <div style="font-size:30px">📋</div>
         <div style="display:flex;gap:6px;margin-top:6px">
           <div style="flex:1;background:#E8F5E9;border-radius:6px;padding:8px 4px">
-            <div style="font-size:9px;font-weight:700;color:#1B5E20">${SHOW_RES?'APPORTS CONFORMES':'APPORTS AGRÉÉS'}</div>
-            <div style="font-size:16px;font-weight:800;color:#1B5E20">${SHOW_RES ? (pctOk!==null ? pctOk+'%' : '—') : (st ? st.n.toLocaleString('fr-FR') : '—')}</div>
+            <div style="font-size:9px;font-weight:700;color:#1B5E20">APPORTS AGRÉÉS</div>
+            <div style="font-size:16px;font-weight:800;color:#1B5E20">${st ? st.n.toLocaleString('fr-FR') : '—'}</div>
           </div>
           <div style="flex:1;background:#FDEBD0;border-radius:6px;padding:8px 4px">
-            <div style="font-size:9px;font-weight:700;color:#B9770E">${SHOW_RES?'SOUS RÉSERVES':'DÉCLASSÉS · REFUS · NON REÇUS'}</div>
-            <div style="font-size:16px;font-weight:800;color:#B9770E">${SHOW_RES ? (pctOk!==null ? (100-pctOk)+'%' : '—') : (st ? (nDecl+nRefus+nNonRecu) : '—')}</div>
+            <div style="font-size:9px;font-weight:700;color:#B9770E">${SHOW_RES?'AVEC RÉSERVE OU ANOMALIE':'DÉCLASSÉS · REFUS · NON REÇUS'}</div>
+            <div style="font-size:16px;font-weight:800;color:#B9770E">${st ? (SHOW_RES ? st.n-st.nOk : (nDecl+nRefus+nNonRecu)) : '—'}</div>
           </div>
         </div>
         <div style="font-size:26px;margin-top:10px">${lit.length?'⚠️':'✅'}</div>
@@ -5698,7 +5702,7 @@ function renderDashGaugesClassic(prod, d){
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE APPORT · PRODUIT · DÉCISION · OBSERVATIONS${wkSel!=null?' — SEMAINE '+wkSel:''}</div>
         ${st ? `<div style="font-size:10px;color:#555;margin-bottom:5px">${st.n.toLocaleString('fr-FR')} apports agréés en S${wkSel} — ${decPills||'aucun déclassement, refus ni apport non reçu'}</div>` : ''}
-        ${agrShown.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agrShown.slice(-8).reverse().map(l=>{ const k=l.dec||'Réserves', c=decCol(k); return `<tr><td style="padding:3px">${l.date||'—'}</td><td style="padding:3px">${l.variete}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${k.toUpperCase()}</td><td style="padding:3px">${l.obs!==undefined?(l.obs||'—'):l.motif}</td></tr>`; }).join('')}</tbody></table>${agrShown.length>8?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agrShown.length-8} autre(s) cette semaine</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucun déclassement, refus ni apport non reçu${wkSel!=null?' en S'+wkSel:''}.</div>`}
+        ${agrGroups.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr style="background:#E8F5E9;color:#1B5E20"><th style="padding:3px;text-align:left">Date</th><th style="padding:3px;text-align:left">Variété</th><th style="padding:3px;text-align:left">Statut</th><th style="padding:3px;text-align:left">Observations</th></tr></thead><tbody>${agrGroups.slice(0,12).map(g=>{ const c=decCol(g.dec); return `<tr><td style="padding:3px;white-space:nowrap">${g.dates}</td><td style="padding:3px">${g.variete}${g.n>1?` <span style="color:#888">×${g.n}</span>`:''}</td><td style="padding:3px;background:${c[0]};color:${c[1]};font-weight:700">${g.dec.toUpperCase()}</td><td style="padding:3px">${g.obs||'—'}</td></tr>`; }).join('')}</tbody></table>${agrGroups.length>12?`<div style="font-size:9.5px;color:#888;margin-top:3px">+ ${agrGroups.length-12} autre(s) ligne(s) cette semaine</div>`:''}` : `<div style="font-size:11px;color:#1B5E20">✅ Aucune réserve, déclassement ni refus${wkSel!=null?' en S'+wkSel:''}.</div>`}
       </div>
       <div style="flex:1;min-width:260px">
         <div style="font-size:11px;font-weight:700;color:#1F4E79;margin-bottom:5px">DATE LITIGE · PRODUIT · RÉSERVES OU REFUS · OBSERVATIONS</div>
@@ -5819,6 +5823,38 @@ function agrSem(l){
   return m ? isoWeekFromDate(new Date(Date.UTC(+m[3],+m[2]-1,+m[1],12))) : null;
 }
 let AGREAGE_STATS = {}; // par producteur : {n, nOk, kg, kgOk} sur TOUTES les lignes agréées (acceptées ou non)
+let AGREAGE_META = {filename:'', imported_at:''};
+async function saveAgreageSB(){
+  const el=document.getElementById('agr-import-status');
+  try{
+    const now=new Date().toISOString();
+    AGREAGE_META.imported_at=AGREAGE_META.imported_at||now;
+    await sbFetch('/rest/v1/suivi_realise','POST',{id:'agreage', data:{lines:AGREAGE_DATA, stats:AGREAGE_STATS, meta:AGREAGE_META}, filename:AGREAGE_META.filename||'agreage', weeks_done:[], updated_at:now});
+    const chk=await sbFetch('/rest/v1/suivi_realise?id=eq.agreage&select=updated_at');
+    if(!chk||!chk[0]) throw new Error('relecture vide');
+    try{ localStorage.setItem('auribio_agreage_meta', JSON.stringify(AGREAGE_META)); }catch(e){}
+    if(el) el.textContent += ' — ✓ enregistré dans Supabase';
+    return true;
+  }catch(e){
+    console.error('Supabase save error (agréage):', e);
+    if(el) el.textContent += ' — ⚠ NON enregistré en ligne (gardé dans ce navigateur seulement)';
+    return false;
+  }
+}
+async function loadAgreageSB(){
+  try{
+    const rows=await sbFetch('/rest/v1/suivi_realise?id=eq.agreage&select=data,updated_at');
+    const r=rows&&rows[0]&&rows[0].data;
+    if(!r||!Array.isArray(r.lines)) return;
+    let localAt=''; try{ localAt=(JSON.parse(localStorage.getItem('auribio_agreage_meta')||'{}')).imported_at||''; }catch(e){}
+    const remoteAt=(r.meta&&r.meta.imported_at)||rows[0].updated_at||'';
+    if(AGREAGE_DATA.length && localAt && localAt>remoteAt) { saveAgreageSB(); return; } // import local plus récent : on le pousse
+    AGREAGE_DATA=r.lines; AGREAGE_STATS=r.stats||{}; AGREAGE_META=r.meta||AGREAGE_META;
+    saveAgreageLS(); saveAgreageStatsLS();
+    try{ localStorage.setItem('auribio_agreage_meta', JSON.stringify(AGREAGE_META)); }catch(e){}
+    if(typeof renderDashboard==='function' && document.getElementById('dash-area')) { try{ render(); }catch(e){} }
+  }catch(e){ console.warn('Agréage : lecture Supabase impossible', e); }
+}
 function saveAgreageStatsLS(){ try{ localStorage.setItem('auribio_agreage_stats', JSON.stringify(AGREAGE_STATS)); }catch(e){} }
 function loadAgreageStatsLS(){ try{ const s=localStorage.getItem('auribio_agreage_stats'); if(s){ const d=JSON.parse(s); if(d&&typeof d==='object') AGREAGE_STATS=d; } }catch(e){} }
 loadAgreageStatsLS();
@@ -5833,9 +5869,10 @@ function deleteAgreageLine(idx){
 }
 
 function resetAgreageData(){
-  AGREAGE_DATA=[]; AGREAGE_STATS={}; saveAgreageStatsLS();
+  AGREAGE_DATA=[]; AGREAGE_STATS={}; AGREAGE_META={filename:'',imported_at:new Date().toISOString()}; saveAgreageStatsLS();
   saveAgreageLS();
   renderAgreage();
+  saveAgreageSB();
 }
 
 // Total des apports réels (Suivi Campagne) pour un producteur/variété — sert de dénominateur au taux d'anomalie
@@ -5879,13 +5916,14 @@ function importAgreageFile(input){
       const data = XLSX.utils.sheet_to_json(ws, {header:1, defval:null});
 
       const norm = s => String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
-      let headerRowIdx=-1, colProd=-1, colVar=-1, colMotif=-1, colQte=-1, colDate=-1, colDecision=-1;
+      let headerRowIdx=-1, colProd=-1, colVar=-1, colMotif=-1, colQte=-1, colDate=-1, colDecision=-1, colDef=-1;
       for(let r=0; r<Math.min(data.length,15); r++){
         const row=data[r]; if(!row) continue;
-        let cP=-1,cV=-1,cM=-1,cQ=-1,cD=-1,cDec=-1;
+        let cP=-1,cV=-1,cM=-1,cQ=-1,cD=-1,cDec=-1,cDef=-1;
         row.forEach((cell,c)=>{
           const n=norm(cell);
           if(n.includes('code')) return;
+          if(cDef===-1 && n.includes('defauts releves')){ cDef=c; return; }
           if(cP===-1 && (n.includes('producteur')||n==='prod'||n.includes('fournisseur')||n.includes('apporteur'))) cP=c;
           if(cV===-1 && (n.includes('sous-famille')||n.includes('sous famille')||n.includes('variete')||n.includes('produit')||n==='item')) cV=c;
           if(cM===-1 && (n.includes('motif')||n.includes('anomalie')||n.includes('defaut')||n.includes('cause')||n.includes('type')||n.includes('probleme'))) cM=c;
@@ -5894,7 +5932,7 @@ function importAgreageFile(input){
           if(cDec===-1 && n.includes('decision')) cDec=c;
         });
         if(cV===-1) row.forEach((cell,c)=>{ const n=norm(cell); if(cV===-1 && !n.includes('code') && n.includes('article')) cV=c; });
-        if(cP>-1 && (cV>-1 || cM>-1)){ headerRowIdx=r; colProd=cP; colVar=cV; colMotif=cM; colQte=cQ; colDate=cD; colDecision=cDec; break; }
+        if(cP>-1 && (cV>-1 || cM>-1)){ headerRowIdx=r; colProd=cP; colVar=cV; colMotif=cM; colQte=cQ; colDate=cD; colDecision=cDec; colDef=cDef; break; }
       }
 
       if(headerRowIdx===-1){
@@ -5917,6 +5955,7 @@ function importAgreageFile(input){
         const qteRaw = colQte>-1 ? row[colQte] : null;
         const dateRaw = colDate>-1 ? row[colDate] : null;
         const decRaw = colDecision>-1 ? row[colDecision] : null;
+        const defRaw = colDef>-1 ? row[colDef] : null;
         if(!varRaw && !motifRaw) continue;
         const prodNorm=norm(normalizeProdName(prodRaw));
         let matchedProd = allKnownProds.find(p=>{
@@ -5940,7 +5979,12 @@ function importAgreageFile(input){
         }
 
         const decTxt = decRaw ? String(decRaw).trim() : '';
-        const motifTxt = motifRaw ? String(motifRaw).trim() : '';
+        // « Défauts relevés » (structuré) : on garde le défaut et son % — « Sous-calibre (réserve, 10 %) » → « Sous-calibre 10 % »
+        const defTxt = defRaw ? String(defRaw).trim().replace(/\s*\((?:r[eé]serves?|refus|d[eé]class[^,)]*)(?:,\s*([\d.,]+\s*%))?\)/gi,(m,pc)=>pc?' '+pc.replace(/\s+/g,' '):'').replace(/\s+;\s+/g,' ; ') : '';
+        // « Motif » = commentaire libre de l'agréeur : on écarte les valeurs vides de sens (« . », « C », « Pas de réserve », « ok »…)
+        const motifLibre = motifRaw ? String(motifRaw).trim() : '';
+        const motifUtile = (motifLibre.length>=4 && !/^(pas de r[eé]serves?|ok|fait|\.+)$/i.test(motifLibre)) ? motifLibre : '';
+        const motifTxt = [defTxt, motifUtile].filter(Boolean).join(' — ');
         const motif = decTxt ? (decTxt + (motifTxt ? ' — '+motifTxt : '')) : (motifTxt || 'Non précisé');
         const qte = (qteRaw!=null && !isNaN(qteRaw)) ? Math.round(Number(qteRaw)*10)/10 : 1;
         const date = dateRaw instanceof Date ? new Date(dateRaw.getTime()+12*3600e3).toLocaleDateString('fr-FR',{timeZone:'UTC'}) : (dateRaw ? String(dateRaw).trim() : '');
@@ -5949,11 +5993,13 @@ function importAgreageFile(input){
       }
 
       AGREAGE_STATS = newStats; saveAgreageStatsLS();
+      AGREAGE_META = {filename:(file&&file.name)||'', imported_at:new Date().toISOString()};
       AGREAGE_DATA = newData; // un import = la référence à jour (remplace le précédent)
       saveAgreageLS();
       if(statusEl) statusEl.textContent = `✓ ${newData.length} ligne(s) d'anomalie importée(s)`;
       input.value='';
       renderAgreage();
+      saveAgreageSB().then(()=>{ const el=document.getElementById('agr-import-status'); if(el && !/Supabase/.test(el.textContent)) el.textContent=`✓ ${newData.length} ligne(s) d'anomalie importée(s)`; });
     } catch(err){
       if(statusEl) statusEl.textContent = '⚠ Erreur : '+err.message;
       console.error(err);
