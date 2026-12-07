@@ -4773,10 +4773,10 @@ function exportDashboardPDF(){
   // au titre du tableau de bord dans le PDF. On personnalise aussi le titre de la page, repris par Chrome
   // comme nom de fichier suggéré et dans l'en-tête/pied de page d'impression si l'utilisateur les active.
   const prod=selProd.value;
-  const pname=PROD_SHORT[prod]||prod;
-  const d=getDashboardData(prod);
+  const pname=prod==='ALL'?'Direction':(PROD_SHORT[prod]||prod);
+  const lw=prod==='ALL'?dirWeek():getDashboardData(prod).prodLastWeek;
   const prevTitle=document.title;
-  document.title=`Tableau de bord - ${pname}${d.prodLastWeek?' - Semaine '+d.prodLastWeek:''}`;
+  document.title=`Tableau de bord - ${pname}${lw?' - Semaine '+lw:''}`;
   document.body.classList.add('dash-printing');
   const cleanup=()=>{
     document.body.classList.remove('dash-printing');
@@ -5770,6 +5770,152 @@ function renderDashConformite(prod, d){
   return h;
 }
 
+// ── Tableau de bord DIRECTION (coopérative, producteurs adhérents avec planning) ──
+function dirWeek(){
+  const done=dashDoneWeeks();
+  if(!done.length) return null;
+  return (DASH_WEEK!=null&&done.includes(DASH_WEEK))?DASH_WEEK:Math.max(...done);
+}
+function getDirectionData(){
+  const allVars=[...SAL_VARS,...DIV_VARS], done=dashDoneWeeks(), wk=dirWeek();
+  const real=(pr,v,w)=>getSuiviVal(pr,v,w,'sal_pc')+getSuiviVal(pr,v,w,'sal_sr')+getSuiviVal(pr,v,w,'div');
+  const prods=[], curve=[];
+  ACTIVE_PRODS.forEach(pr=>{
+    let wR=0,wP=0,cR=0,cP=0,tP=0;
+    WEEKS_ALL.forEach(w=>allVars.forEach(v=>{
+      const pl=getPlanVal(pr,v,w); tP+=pl;
+      if(w===wk){ wP+=pl; wR+=real(pr,v,w); }
+      if(done.includes(w)){ cP+=pl; cR+=real(pr,v,w); }
+    }));
+    prods.push({pr,name:PROD_SHORT[pr]||pr,wR,wP,cR,cP,tP});
+  });
+  const withPlan=prods.filter(x=>x.tP>0), noPlan=prods.filter(x=>x.tP===0&&x.cR>0);
+  // par variété (producteurs avec planning) + courbe cumulée
+  const vv={}; let cumP=0,cumR=0;
+  done.slice().sort((a,b)=>WEEKS_ALL.indexOf(a)-WEEKS_ALL.indexOf(b)).forEach(w=>{
+    withPlan.forEach(x=>allVars.forEach(v=>{
+      const pl=getPlanVal(x.pr,v,w), r=real(x.pr,v,w); cumP+=pl; cumR+=r;
+      const o=vv[v]=vv[v]||{v,p:0,r:0}; o.p+=pl; o.r+=r;
+    }));
+    curve.push({w,p:cumP,r:cumR});
+  });
+  const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
+  const T={wR:sum(withPlan,'wR'),wP:sum(withPlan,'wP'),cR:sum(withPlan,'cR'),cP:sum(withPlan,'cP'),tP:sum(withPlan,'tP')};
+  const pct=(a,b)=>b>0?Math.round(a/b*100):null;
+  // Qualité agréage de la semaine (adhérents)
+  let qN=0,qOk=0,hasQ=false;
+  ACTIVE_PRODS.forEach(pr=>{ const s=(AGREAGE_STATS[pr]||{})[wk]; if(s&&s.n!==undefined){ hasQ=true; qN+=s.n; qOk+=s.nOk; } });
+  const lines=AGREAGE_DATA.filter(l=>ACTIVE_PRODS.includes(l.prod)&&agrSem(l)===wk);
+  const cnt=re=>lines.filter(l=>re.test(l.dec||'')).length;
+  const refus=lines.filter(l=>/refus/i.test(l.dec||''));
+  const refusByProd={}; refus.forEach(l=>{ const n=PROD_SHORT[l.prod]||l.prod; refusByProd[n]=(refusByProd[n]||0)+1; });
+  return {wk,done,prods,withPlan,noPlan,T,pct,curve,vars:Object.values(vv),
+    tSem:pct(T.wR,T.wP), tDate:pct(T.cR,T.cP), tCamp:pct(T.cR,T.tP), att:pct(T.cP,T.tP),
+    q:{has:hasQ&&qN>0,n:qN,ok:qOk,pct:qN>0?Math.round(qOk/qN*100):null,nReserve:lines.filter(l=>!l.dec||/^r[eé]serve/i.test(l.dec)).length,nDecl:cnt(/d[eé]class/i),nRefus:refus.length,nNonRecu:cnt(/non re/i),refusByProd}};
+}
+function renderDirectionDashboard(){
+  const D=getDirectionData();
+  if(D.wk==null) return '<div class="tbl-card" style="padding:20px;color:#8A5A1E">⚠ Aucun apport réalisé importé.</div>';
+  const wk=D.wk, pct=D.pct;
+  const fmtN=n=>Math.round(n).toLocaleString('fr-FR');
+  const col=p=>p==null?'#9AA39A':p>=90?'#2E7D32':p>=70?'#E08A1E':'#C0392B';
+  const ring=(p,size,attendu)=>{
+    const r=size/2-7, c=2*Math.PI*r, v=p==null?0:Math.max(0,Math.min(100,p)), cx=size/2;
+    const cc=(attendu&&p!=null)?col(p/attendu*100):col(p);
+    let tick='';
+    if(attendu){ const ang=(Math.min(100,attendu)/100*360-90)*Math.PI/180; tick=`<line x1="${(cx+(r-6)*Math.cos(ang)).toFixed(1)}" y1="${(cx+(r-6)*Math.sin(ang)).toFixed(1)}" x2="${(cx+(r+6)*Math.cos(ang)).toFixed(1)}" y2="${(cx+(r+6)*Math.sin(ang)).toFixed(1)}" stroke="#1F4E79" stroke-width="2.5" stroke-linecap="round"/>`; }
+    return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0;margin:0 auto"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block"><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="#E8EDE4" stroke-width="7"/><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="${cc}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c*v/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${cx} ${cx})"/>${tick}</svg><div style="position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size/4)}px;font-weight:800;color:${cc}">${p!=null?p+'%':'—'}</div></div>`;
+  };
+  const card=(accent,title,ringHtml,txt,sub)=>`<div style="flex:1;min-width:0;background:#fff;border:1px solid #E3E9DE;border-top:4px solid ${accent};border-radius:10px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06);text-align:center"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${accent};text-align:left">${title}</div><div style="margin-top:10px">${ringHtml}</div><div style="font-size:10.5px;color:#444;line-height:1.5;margin-top:8px">${txt}</div><div style="font-size:9px;color:#777;margin-top:6px">${sub}</div></div>`;
+  const sect=(t,inner,flex)=>`<div style="${flex?'flex:'+flex+';min-width:0;':''}background:#fff;border:1px solid #E3E9DE;border-radius:10px;padding:12px 14px"><div style="font-size:13px;font-weight:800;color:#2F6B2F;margin-bottom:8px">${t}</div>${inner}</div>`;
+  let h=`<div class="tbl-card" id="fiche-direction" style="background:#F6F8F3;padding:0;overflow:hidden;font-family:'Segoe UI',Calibri,Arial,sans-serif">`;
+  h+=`<div style="background:#2F6B2F;padding:16px 26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap"><div><div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#CFE6B8">Tableau de bord Direction · Campagne hiver 2026-27</div><div style="font-size:28px;font-weight:800;color:#fff;line-height:1.1">Coopérative UNI-VERT</div></div><div style="flex:1"></div><div style="background:#F2A63B;color:#fff;font-weight:800;font-size:18px;padding:8px 18px;border-radius:22px">Semaine ${wk}</div></div>`;
+  // 1. Anneaux
+  h+=`<div style="display:flex;gap:12px;padding:14px">`;
+  h+=card('#2E7D32','Réalisation semaine',ring(D.tSem,76),`<b>${fmtN(D.T.wR)}</b> réalisé / <b>${fmtN(D.T.wP)}</b> planifié`,'Apports S'+wk+' vs planning');
+  h+=card('#16766B','Avancement à date',ring(D.tDate,76),`<b>${fmtN(D.T.cR)}</b> réalisé / <b>${fmtN(D.T.cP)}</b> planifié à date`,'Cumul depuis le début de campagne');
+  h+=card('#1F4E79','Campagne totale',ring(D.tCamp,76,D.att),`<b>${fmtN(D.T.cR)}</b> réalisé / <b>${fmtN(D.T.tP)}</b> planning total<br><span style="color:#1F4E79;font-weight:700">▏attendu à date : ${D.att!=null?D.att+'%':'—'}</span>`,'Le trait bleu = part du planning attendue à ce jour');
+  h+=card('#8E5BB5','Qualité agréage',ring(D.q.has?D.q.pct:null,76),D.q.has?`<b>${fmtN(D.q.n)}</b> apports agréés S${wk}<br>${D.q.nDecl} déclassé(s) · ${D.q.nRefus} refus · ${D.q.nNonRecu} non reçu(s)`:'Agréages non importés pour cette semaine','% d\'apports conformes (sans réserve)');
+  h+=`</div>`;
+  // 2. Courbe cumulée + par produit
+  let curveSvg='';
+  if(D.curve.length>1){
+    const W=520,H=170,pl=44,pr=10,pt=10,pb=24, mx=Math.max(1,...D.curve.map(c=>Math.max(c.p,c.r)));
+    const X=i=>pl+(W-pl-pr)*i/(D.curve.length-1), Y=v=>pt+(H-pt-pb)*(1-v/mx);
+    const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${D.curve.map((q,i)=>X(i).toFixed(1)+','+Y(q[k]).toFixed(1)).join(' ')}"/>`;
+    const ticks=[0,0.5,1].map(f=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(mx*f).toFixed(1)}" y2="${Y(mx*f).toFixed(1)}" stroke="#EEF1EC"/><text x="${pl-4}" y="${(Y(mx*f)+3).toFixed(1)}" text-anchor="end" font-size="9" fill="#888">${fmtN(mx*f/1000)}k</text>`).join('');
+    const xl=D.curve.map((q,i)=>(i%2===0||i===D.curve.length-1)?`<text x="${X(i).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="9" fill="#888">S${q.w}</text>`:'').join('');
+    curveSvg=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block">${ticks}${line('p','#E08A1E')}${line('r','#2E7D32')}${xl}</svg><div style="font-size:10px;color:#666;margin-top:2px"><span style="color:#E08A1E">■</span> Planifié cumulé &nbsp;<span style="color:#2E7D32">■</span> Réalisé cumulé — écart à S${wk} : <b style="color:${col(D.tDate)}">${D.T.cR-D.T.cP>=0?'+':''}${fmtN(D.T.cR-D.T.cP)} pièces</b></div>`;
+  } else curveSvg='<div style="font-size:11px;color:#888">Courbe disponible dès 2 semaines importées.</div>';
+  const salP=D.vars.filter(o=>SAL_VARS.includes(o.v)).reduce((a,o)=>[a[0]+o.p,a[1]+o.r],[0,0]);
+  const divP=D.vars.filter(o=>DIV_VARS.includes(o.v)).reduce((a,o)=>[a[0]+o.p,a[1]+o.r],[0,0]);
+  const famBar=(t,a)=>{ const p=pct(a[1],a[0]); return `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:10.5px"><b>${t}</b><span>${fmtN(a[1])} / ${fmtN(a[0])} · <b style="color:${col(p)}">${p!=null?p+'%':'—'}</b></span></div><div style="height:8px;background:#E8EDE4;border-radius:4px"><div style="height:8px;width:${Math.min(100,p||0)}%;background:${col(p)};border-radius:4px"></div></div></div>`; };
+  const late=D.vars.filter(o=>o.p>0).map(o=>({...o,e:o.r-o.p})).filter(o=>o.e<0).sort((a,b)=>a.e-b.e).slice(0,6);
+  const lateHtml=late.length?`<table style="width:100%;border-collapse:collapse;font-size:10.5px">${late.map(o=>{const p=pct(o.r,o.p);return `<tr style="border-top:1px solid #F0F2EE"><td style="padding:3px 0;font-weight:700;text-align:left">${o.v}</td><td style="text-align:right">${fmtN(o.r)} / ${fmtN(o.p)}</td><td style="text-align:right;color:#C0392B;font-weight:700">${fmtN(o.e)}</td><td style="text-align:right;width:44px"><b style="color:${col(p)}">${p!=null?p+'%':'—'}</b></td></tr>`;}).join('')}</table>`:'<div style="font-size:11px;color:#2E7D32">Aucun produit en retard.</div>';
+  h+=`<div style="display:flex;gap:12px;padding:0 14px 14px">`+sect('Cumul campagne : planifié vs réalisé',curveSvg,1.1)+sect('Par famille et produits en retard (à date)',famBar('Salades',salP)+famBar('Diversification',divP)+`<div style="font-size:10px;font-weight:700;color:#7A7F78;text-transform:uppercase;margin:8px 0 3px">Plus gros écarts (pièces)</div>`+lateHtml,1)+`</div>`;
+  // 3. Producteurs classés par écart + alertes
+  const rows=D.withPlan.map(x=>({...x,e:x.cR-x.cP,td:pct(x.cR,x.cP),ts:pct(x.wR,x.wP),tc:pct(x.cR,x.tP),at:pct(x.cP,x.tP)})).sort((a,b)=>a.e-b.e);
+  const maxAbs=Math.max(1,...rows.map(r=>Math.abs(r.e)));
+  const badge=(p)=>`<span style="display:inline-block;min-width:38px;padding:1px 0;border-radius:9px;text-align:center;background:${col(p)};color:#fff;font-weight:800;font-size:10px">${p!=null?p+'%':'—'}</span>`;
+  const tbl=`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase"><th style="text-align:left;padding:3px 0">Producteur</th><th>Écart à date (pièces)</th><th style="text-align:right">Sem. S${wk}</th><th>À date</th><th>Camp. / attendu</th></tr></thead><tbody>`+rows.map(r=>{ const w=Math.round(Math.abs(r.e)/maxAbs*100); return `<tr style="border-top:1px solid #F0F2EE"><td style="padding:4px 0;font-weight:700">${r.name}</td><td style="width:36%"><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;background:#F2F4F0;border-radius:4px;position:relative"><div style="position:absolute;${r.e<0?'right':'left'}:50%;width:${w/2}%;height:8px;background:${r.e<0?'#C0392B':'#2E7D32'};border-radius:4px"></div><div style="position:absolute;left:50%;top:-2px;width:1px;height:12px;background:#999"></div></div><span style="width:56px;text-align:right;font-weight:700;color:${r.e<0?'#C0392B':'#2E7D32'}">${r.e>0?'+':''}${fmtN(r.e)}</span></div></td><td style="text-align:right">${badge(r.ts)}</td><td style="text-align:center">${badge(r.td)}</td><td style="text-align:center;white-space:nowrap"><b>${r.tc!=null?r.tc+'%':'—'}</b> <span style="color:#1F4E79">/ ${r.at!=null?r.at+'%':'—'}</span></td></tr>`;}).join('')+`</tbody></table>`;
+  const al=[];
+  rows.filter(r=>r.cP>0&&r.cR===0).forEach(r=>al.push(['#C0392B',`<b>${r.name}</b> : aucune livraison pour ${fmtN(r.cP)} pièces planifiées à date`]));
+  rows.filter(r=>r.cR>0&&r.td!=null&&r.td<70&&r.cP>=5000).forEach(r=>al.push(['#E08A1E',`<b>${r.name}</b> : ${r.td}% du planifié à date (${fmtN(r.e)} pièces)`]));
+  rows.filter(r=>r.wP>=3000&&r.ts!=null&&r.ts<50&&r.wR>0).forEach(r=>al.push(['#E08A1E',`<b>${r.name}</b> : seulement ${r.ts}% du planifié en S${wk}`]));
+  rows.filter(r=>r.td!=null&&r.td>=110&&r.cP>=5000).forEach(r=>al.push(['#2E7D32',`<b>${r.name}</b> : en avance (${r.td}% du planifié à date)`]));
+  if(D.noPlan.length) al.push(['#7A7F78',`Apports hors planning : ${D.noPlan.map(r=>r.name+' '+fmtN(r.cR)).join(' · ')}`]);
+  if(D.q.has&&D.q.nRefus) al.push(['#943126',`Refus agréage S${wk} : ${Object.entries(D.q.refusByProd).map(([k,n])=>k+' ('+n+')').join(', ')}`]);
+  const alHtml=al.length?al.slice(0,9).map(a=>`<div style="display:flex;gap:7px;font-size:10.5px;line-height:1.4;margin-bottom:5px"><span style="width:8px;height:8px;border-radius:4px;background:${a[0]};margin-top:4px;flex-shrink:0"></span><span>${a[1]}</span></div>`).join(''):'<div style="font-size:11px;color:#2E7D32">Rien à signaler.</div>';
+  h+=`<div style="display:flex;gap:12px;padding:0 14px 14px">`+sect('Producteurs adhérents — classés par écart à date',tbl,1.6)+sect('Points d\'attention',alHtml,1)+`</div>`;
+  h+=`<div style="text-align:right;font-size:9.5px;color:#999;padding:0 14px 10px">UNI-VERT — Suivi de campagne · Producteurs adhérents avec planning · Généré le ${new Date().toLocaleDateString('fr-FR')}</div></div>`;
+  return h;
+}
+function buildDirectionMailBody(){
+  const wk=dirWeek();
+  return `Bonjour,
+
+Veuillez trouver ci-joint le tableau de bord Direction de la campagne hiver 2026-27${wk?' (semaine '+wk+')':''} : avancement des apports de la coopérative par rapport à la planification, producteurs à surveiller, produits en retard et qualité des agréages.
+
+Je reste disponible pour en discuter.
+
+Cordialement,
+Jérémy Carbonneau
+Contrôle de gestion — UNI-VERT`;
+}
+async function sendDirectionPdfN8n(btn){
+  const email=(PROD_EMAILS['DIRECTION']||'').trim();
+  if(!email){ alert('Renseignez d\'abord l\'email du destinataire (champ ci-dessus).'); return; }
+  const el=document.getElementById('dash-print-area');
+  if(!el){ alert('Tableau de bord introuvable — rechargez la page.'); return; }
+  const wk=dirWeek();
+  const origLabel=btn?btn.textContent:'';
+  if(btn){ btn.disabled=true; btn.textContent='⏳ Génération du PDF...'; }
+  try{
+    const canvas=await html2canvas(el,{scale:2,useCORS:true,backgroundColor:'#ffffff'});
+    const imgData=canvas.toDataURL('image/jpeg',0.92);
+    const {jsPDF}=window.jspdf;
+    const pdf=new jsPDF({orientation:'p',unit:'mm',format:'a4'});
+    const pageW=pdf.internal.pageSize.getWidth(), pageH=pdf.internal.pageSize.getHeight();
+    const imgW=pageW, imgH=canvas.height*imgW/canvas.width;
+    let heightLeft=imgH, position=0;
+    pdf.addImage(imgData,'JPEG',0,position,imgW,imgH); heightLeft-=pageH;
+    while(heightLeft>0){ position=heightLeft-imgH; pdf.addPage(); pdf.addImage(imgData,'JPEG',0,position,imgW,imgH); heightLeft-=pageH; }
+    const pdfBase64=pdf.output('datauristring').split(',')[1];
+    const subject=`Tableau de bord Direction — Campagne hiver 2026-27${wk?' — Semaine S'+wk:''} — UNI-VERT`;
+    const body=buildDirectionMailBody();
+    const filename=`Tableau_de_bord_Direction${wk?'_S'+wk:''}.pdf`;
+    const bodyHtml='<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;color:#222">'+String(body).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')+'</div>';
+    if(btn) btn.textContent='⏳ Envoi...';
+    const resp=await fetch(N8N_DASHBOARD_EMAIL_WEBHOOK,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:N8N_DASHBOARD_EMAIL_TOKEN,to:email,cc:DASH_MAIL_CC,prod:'Direction',subject,html:bodyHtml,filename,pdf_base64:pdfBase64})});
+    if(!resp.ok) throw new Error(`Webhook n8n : HTTP ${resp.status} — ${await resp.text()}`);
+    if(btn){ btn.textContent='✓ Envoyé à '+email+(DASH_MAIL_CC?' (cc '+DASH_MAIL_CC+')':''); setTimeout(()=>{btn.textContent=origLabel;btn.disabled=false;},4000); }
+  }catch(e){
+    console.error('sendDirectionPdfN8n',e);
+    alert('Erreur lors de l\'envoi du PDF : '+e.message);
+    if(btn){ btn.textContent=origLabel; btn.disabled=false; }
+  }
+}
+
 function renderDashboard(){
   window.WEEKS = WEEKS_ALL;
   document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');
@@ -5785,14 +5931,23 @@ function renderDashboard(){
   if(selP==='ALL'){
     document.getElementById('kpis').innerHTML = `<div class="kpi"><div class="l">Sélection requise</div><div class="v" style="font-size:12px">Choisissez un producteur</div><div class="s">dans le filtre en haut de page</div></div>`;
     const div=document.createElement('div'); div.id='dash-area';
-    div.innerHTML = `<div class="tbl-card" style="padding:30px;text-align:center;color:#888">
+    const wkOpts=SUIVI_WEEKS_DONE.filter(w=>WEEKS_ALL.includes(w)).sort((a,b)=>b-a);
+    const dirBar=`<div class="dash-no-print" style="background:#EBF5FB;border:1px solid #BDD7EE;border-radius:8px;padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <div><label style="font-size:10px;color:#555;display:block">Email destinataire (Direction)</label><input type="email" id="dash-email-input" value="${escAttr(PROD_EMAILS['DIRECTION']||'')}" onchange="updateProdEmail('DIRECTION')" placeholder="email@exemple.fr" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:220px"></div>
+      <div><label style="font-size:10px;color:#555;display:block">Copie (CC) — tous les envois</label><input type="email" id="dash-cc-input" value="${escAttr(DASH_MAIL_CC)}" onchange="updateDashMailCc()" placeholder="ex. nordine@uni-vert.com" style="padding:5px 8px;font-size:11px;border:1px solid #ccc;border-radius:4px;width:220px"></div>
+      <div><label style="font-size:10px;color:#555;display:block">Semaine</label><select onchange="setDashWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${wkOpts.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>
+      <button onclick="exportDashboardPDF()" style="padding:8px 16px;background:#1F4E79;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">🖨️ Exporter en PDF</button>
+      <button onclick="sendDirectionPdfN8n(this)" style="padding:8px 16px;background:#0072C6;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">📤 Envoyer par mail (Gmail UNI-VERT)</button>
+      <span id="dash-email-status" style="font-size:10px;color:#888"></span>
+    </div>`;
+    div.innerHTML = dirBar+`<div id="dash-print-area">`+renderDirectionDashboard()+`</div><div class="tbl-card" style="padding:30px;text-align:center;color:#888;margin-top:14px">
       <div style="font-size:13px;margin-bottom:14px">Sélectionnez un producteur dans le filtre "Tous les producteurs" en haut de page pour afficher son tableau de bord.</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
         ${ACTIVE_PRODS.map(p=>`<button onclick="selProd.value='${p}';render();" style="padding:6px 12px;border:1px solid #ccc;border-radius:5px;background:#fff;cursor:pointer;font-size:11px">${PROD_SHORT[p]||p}</button>`).join('')}
       </div>
     </div>`;
     main.appendChild(div);
-    document.getElementById('tbl-note').textContent='Sélectionnez un producteur pour afficher son tableau de bord';
+    document.getElementById('tbl-note').textContent='Tableau de bord Direction (coopérative) — ou sélectionnez un producteur pour son tableau de bord';
     return;
   }
 
