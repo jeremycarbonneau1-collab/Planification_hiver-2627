@@ -5461,7 +5461,7 @@ function ficheVarIcon(v){
 }
 // Données de la ligne de graphique "Répartition des Apports de la Semaine" — variétés
 // (salade serre + diversif serre) triées par planning décroissant, semaine sélectionnée.
-function getFicheBarData(prod, wk){
+function getFicheBarData(prod, wk, all){
   if(!wk) return [];
   const doneWeeks=dashDoneWeeks();
   const rowsSal = SAL_VARS.map(v=>{
@@ -5482,7 +5482,7 @@ function getFicheBarData(prod, wk){
   });
   const rows=[...rowsSal, ...rowsDiv].filter(r=>r.plan>0 || r.real>0);
   rows.sort((a,b)=>b.plan-a.plan);
-  return rows.slice(0,8);
+  return all ? rows : rows.slice(0,8);
 }
 // ── Design alternatif « Moderne » (choix dans le menu "Design" du tableau de bord) ──
 let DASH_DESIGN = 'modern';
@@ -5496,7 +5496,8 @@ function renderDashGaugesModern(prod, d){
   const photo=PROD_PHOTOS[prod];
   const wk=d.prodLastWeek!=null?d.prodLastWeek:d.lastWeek;
   const bars=getFicheBarData(prod, wk);
-  const totRealWk=bars.reduce((s,r)=>s+r.real,0), totPlanWk=bars.reduce((s,r)=>s+r.plan,0);
+  const barsAll=getFicheBarData(prod, wk, true);
+  const totRealWk=barsAll.reduce((s,r)=>s+r.real,0), totPlanWk=barsAll.reduce((s,r)=>s+r.plan,0);
   const maxV=Math.max(1,...bars.map(r=>Math.max(r.plan,r.real)));
   const col=p=>p==null?'#9AA39A':p>=90?'#2E7D32':p>=70?'#E08A1E':'#C0392B';
   const fmtN=n=>Math.round(n).toLocaleString('fr-FR');
@@ -5563,7 +5564,8 @@ function renderDashGaugesClassic(prod, d){
   const photo=PROD_PHOTOS[prod];
   const wk=d.prodLastWeek!=null?d.prodLastWeek:d.lastWeek;
   const bars=getFicheBarData(prod, wk);
-  const totPlanWk=bars.reduce((s,r)=>s+r.plan,0), totRealWk=bars.reduce((s,r)=>s+r.real,0);
+  const barsAll=getFicheBarData(prod, wk, true);
+  const totPlanWk=barsAll.reduce((s,r)=>s+r.plan,0), totRealWk=barsAll.reduce((s,r)=>s+r.real,0);
   const maxV=Math.max(1,...bars.map(r=>Math.max(r.plan,r.real)));
   // Flèche latérale : forme en SVG + texte pivoté par transform (html2canvas ne gère pas writing-mode ni clip-path :
   // l'ancienne version sortait le texte à l'envers et coupé dans le PDF envoyé par mail)
