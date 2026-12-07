@@ -5927,13 +5927,13 @@ function importAgreageFile(input){
           if(n.includes('code')) return;
           if(cDef===-1 && n.includes('defauts releves')){ cDef=c; return; }
           if(cP===-1 && (n.includes('producteur')||n==='prod'||n.includes('fournisseur')||n.includes('apporteur'))) cP=c;
-          if(cV===-1 && (n.includes('sous-famille')||n.includes('sous famille')||n.includes('variete')||n.includes('produit')||n==='item')) cV=c;
+          if(cV===-1 && (n.includes('sous-famille')||n.includes('sous famille')||n.includes('variete'))) cV=c;
           if(cM===-1 && (n.includes('motif')||n.includes('anomalie')||n.includes('defaut')||n.includes('cause')||n.includes('type')||n.includes('probleme'))) cM=c;
           if(cQ===-1 && (n.includes('quantite')||n.includes('qte')||n==='qty'||n.includes('poids')||n.includes('kg')||n.includes('nombre')||n==='nb')) cQ=c;
           if(cD===-1 && n.includes('date') && !n.includes('validation')) cD=c;
           if(cDec===-1 && n.includes('decision')) cDec=c;
         });
-        if(cV===-1) row.forEach((cell,c)=>{ const n=norm(cell); if(cV===-1 && !n.includes('code') && n.includes('article')) cV=c; });
+        if(cV===-1) row.forEach((cell,c)=>{ const n=norm(cell); if(cV===-1 && !n.includes('code') && (n.includes('produit')||n==='item'||n.includes('article'))) cV=c; });
         if(cP>-1 && (cV>-1 || cM>-1)){ headerRowIdx=r; colProd=cP; colVar=cV; colMotif=cM; colQte=cQ; colDate=cD; colDecision=cDec; colDef=cDef; break; }
       }
 
@@ -5997,11 +5997,20 @@ function importAgreageFile(input){
         newData.push({date, sem:semRow, prod:matchedProd, variete:matchedVar, motif, qte, dec:decTxt, obs:motifTxt});
       }
 
-      AGREAGE_STATS = newStats; saveAgreageStatsLS();
-      AGREAGE_META = {filename:(file&&file.name)||'', imported_at:new Date().toISOString()};
+      // Fusion par semaine : les semaines présentes dans le fichier remplacent les anciennes, les autres semaines sont conservées
+      const wkNew = new Set(); Object.values(newStats).forEach(o=>Object.keys(o).forEach(w=>{ if(w!=='null'&&w!=='undefined') wkNew.add(String(w)); }));
+      const keptLines = AGREAGE_DATA.filter(l=>{ const w=agrSem(l); return w==null || !wkNew.has(String(w)); });
+      const mergedStats = {};
+      Object.entries(AGREAGE_STATS||{}).forEach(([pr,o])=>{ if(o && o.n!==undefined) return; Object.entries(o||{}).forEach(([w,v])=>{ if(!wkNew.has(String(w))){ (mergedStats[pr]=mergedStats[pr]||{})[w]=v; } }); });
+      Object.entries(newStats).forEach(([pr,o])=>{ Object.entries(o).forEach(([w,v])=>{ (mergedStats[pr]=mergedStats[pr]||{})[w]=v; }); });
+      const wkKept = new Set(); Object.values(mergedStats).forEach(o=>Object.keys(o).forEach(w=>{ if(!wkNew.has(String(w))) wkKept.add(+w); }));
+      AGREAGE_STATS = mergedStats; saveAgreageStatsLS();
+      AGREAGE_META = {filename:(file&&file.name)||'', imported_at:new Date().toISOString(), weeks:[...wkNew].map(Number).sort((a,b)=>a-b)};
+      window._agrImportInfo = 'semaine(s) '+AGREAGE_META.weeks.join(', ')+' importée(s)'+(wkKept.size?' · conservées : '+[...wkKept].sort((a,b)=>a-b).join(', '):'');
+      newData.unshift(...keptLines);
       AGREAGE_DATA = newData; // un import = la référence à jour (remplace le précédent)
       saveAgreageLS();
-      if(statusEl) statusEl.textContent = `✓ ${newData.length} ligne(s) d'anomalie importée(s)`;
+      if(statusEl) statusEl.textContent = `✓ ${newData.length} ligne(s) d'anomalie au total — ${window._agrImportInfo||''}`;
       input.value='';
       renderAgreage();
       saveAgreageSB().then(()=>{ const el=document.getElementById('agr-import-status'); if(el && !/Supabase/.test(el.textContent)) el.textContent=`✓ ${newData.length} ligne(s) d'anomalie importée(s)`; });
