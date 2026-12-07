@@ -5482,7 +5482,7 @@ function getFicheBarData(prod, wk, all){
   });
   const rows=[...rowsSal, ...rowsDiv].filter(r=>r.plan>0 || r.real>0);
   rows.sort((a,b)=>b.plan-a.plan);
-  return all ? rows : rows.slice(0,8);
+  return all===true ? rows : rows.slice(0,(typeof all==='number'?all:8));
 }
 // ── Design alternatif « Moderne » (choix dans le menu "Design" du tableau de bord) ──
 let DASH_DESIGN = 'modern';
@@ -5495,7 +5495,7 @@ function renderDashGaugesModern(prod, d){
   const pname=PROD_SHORT[prod]||prod;
   const photo=PROD_PHOTOS[prod];
   const wk=d.prodLastWeek!=null?d.prodLastWeek:d.lastWeek;
-  const bars=getFicheBarData(prod, wk);
+  const bars=getFicheBarData(prod, wk, 12);
   const barsAll=getFicheBarData(prod, wk, true);
   const totRealWk=barsAll.reduce((s,r)=>s+r.real,0), totPlanWk=barsAll.reduce((s,r)=>s+r.plan,0);
   const maxV=Math.max(1,...bars.map(r=>Math.max(r.plan,r.real)));
