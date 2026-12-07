@@ -5757,6 +5757,53 @@ function renderDashConformite(prod, d){
   return h;
 }
 
+// ── Tableau de bord GLOBAL COOP (tous producteurs actifs) ──
+function renderCoopGlobal(){
+  const allVars=[...SAL_VARS,...DIV_VARS];
+  const done=dashDoneWeeks();
+  if(!done.length) return '<div class="tbl-card" style="padding:20px;color:#8A5A1E">⚠ Aucun apport réalisé importé.</div>';
+  const wk=(DASH_WEEK!=null&&done.includes(DASH_WEEK))?DASH_WEEK:Math.max(...done);
+  const fmtN=n=>Math.round(n).toLocaleString('fr-FR');
+  const col=p=>p==null?'#9AA39A':p>=90?'#2E7D32':p>=70?'#E08A1E':'#C0392B';
+  const real=(pr,w)=>allVars.reduce((a,v)=>a+getSuiviVal(pr,v,w,'sal_pc')+getSuiviVal(pr,v,w,'sal_sr')+getSuiviVal(pr,v,w,'div'),0);
+  const plan=(pr,w)=>allVars.reduce((a,v)=>a+getPlanVal(pr,v,w),0);
+  const rows=ACTIVE_PRODS.map(pr=>{
+    let wR=real(pr,wk), wP=plan(pr,wk), cR=0, cP=0, tP=0;
+    WEEKS_ALL.forEach(w=>{ const pl=plan(pr,w); tP+=pl; if(done.includes(w)){ cP+=pl; cR+=real(pr,w); } });
+    return {pr, name:PROD_SHORT[pr]||pr, wR, wP, cR, cP, tP, hasPlan:tP>0};
+  });
+  const withPlan=rows.filter(r=>r.hasPlan), noPlan=rows.filter(r=>!r.hasPlan&&r.cR>0);
+  const sum=(a,k)=>a.reduce((x,r)=>x+r[k],0);
+  const T={wR:sum(withPlan,'wR'),wP:sum(withPlan,'wP'),cR:sum(withPlan,'cR'),cP:sum(withPlan,'cP'),tP:sum(withPlan,'tP')};
+  const pct=(a,b)=>b>0?Math.round(a/b*100):null;
+  const tSem=pct(T.wR,T.wP), tDate=pct(T.cR,T.cP), tCamp=pct(T.cR,T.tP), att=pct(T.cP,T.tP);
+  const ring=(p,size,attendu)=>{
+    const r=size/2-7, c=2*Math.PI*r, v=p==null?0:Math.max(0,Math.min(100,p)), cx=size/2;
+    const cc=(attendu&&p!=null)?col(p/attendu*100):col(p);
+    let tick='';
+    if(attendu){ const ang=(Math.min(100,attendu)/100*360-90)*Math.PI/180; tick=`<line x1="${(cx+(r-6)*Math.cos(ang)).toFixed(1)}" y1="${(cx+(r-6)*Math.sin(ang)).toFixed(1)}" x2="${(cx+(r+6)*Math.cos(ang)).toFixed(1)}" y2="${(cx+(r+6)*Math.sin(ang)).toFixed(1)}" stroke="#1F4E79" stroke-width="2.5" stroke-linecap="round"/>`; }
+    return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block"><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="#E8EDE4" stroke-width="7"/><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="${cc}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c*v/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${cx} ${cx})"/>${tick}</svg><div style="position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size/4)}px;font-weight:800;color:${cc}">${p!=null?p+'%':'—'}</div></div>`;
+  };
+  const card=(accent,title,inner,sub)=>`<div style="flex:1;min-width:230px;background:#fff;border:1px solid #E3E9DE;border-top:4px solid ${accent};border-radius:10px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${accent}">${title}</div><div style="margin-top:8px">${inner}</div><div style="font-size:9.5px;color:#777;margin-top:8px">${sub}</div></div>`;
+  let h=`<div class="tbl-card" style="background:#F6F8F3;padding:0;overflow:hidden;font-family:'Segoe UI',Calibri,Arial,sans-serif;margin-bottom:14px">`;
+  h+=`<div style="background:#2F6B2F;padding:16px 26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap"><div><div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#CFE6B8">Tableau de bord · Campagne hiver 2026-27</div><div style="font-size:28px;font-weight:800;color:#fff;line-height:1.1">Global COOP</div></div><div style="flex:1"></div><div style="background:#F2A63B;color:#fff;font-weight:800;font-size:18px;padding:8px 18px;border-radius:22px">Semaine ${wk}</div></div>`;
+  h+=`<div style="display:flex;gap:12px;padding:14px;flex-wrap:wrap">`;
+  h+=card('#2E7D32','Réalisation semaine',`<div style="display:flex;align-items:center;gap:12px">${ring(tSem,74)}<div style="font-size:10.5px;color:#444;line-height:1.5"><b>${fmtN(T.wR)}</b> réalisé<br><b>${fmtN(T.wP)}</b> planifié</div></div>`,'Apports S'+wk+' vs planifié, producteurs avec planning.');
+  h+=card('#16766B','Avancement global',`<div style="display:flex;align-items:center;gap:14px"><div style="text-align:center">${ring(tDate,66)}<div style="font-size:9px;color:#555;margin-top:2px;font-weight:700">À date</div></div><div style="text-align:center">${ring(tCamp,66,att)}<div style="font-size:9px;color:#555;margin-top:2px;font-weight:700">Campagne totale</div><div style="font-size:8.5px;color:#1F4E79;font-weight:700">▏attendu ${att!=null?att+'%':'—'}</div></div><div style="font-size:10px;color:#444;line-height:1.45"><b>${fmtN(T.cR)}</b> réalisé<br><b>${fmtN(T.cP)}</b> planifié à date<br><b>${fmtN(T.tP)}</b> planning total</div></div>`,'À date : réalisé vs planifié à date. Campagne totale : réalisé vs planning complet ; le trait bleu = part du planning attendue à date.');
+  h+=`</div>`;
+  h+=`<div style="padding:0 14px 14px"><div style="background:#fff;border:1px solid #E3E9DE;border-radius:10px;padding:12px 14px"><div style="font-size:13px;font-weight:800;color:#2F6B2F;margin-bottom:8px">Détail par producteur — semaine ${wk}</div><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="color:#7A7F78;font-size:9.5px;text-transform:uppercase;text-align:right"><th style="text-align:left;padding:4px">Producteur</th><th>S${wk} planifié</th><th>S${wk} réalisé</th><th>Taux sem.</th><th>Réalisé à date</th><th>Planifié à date</th><th>À date</th><th>Campagne totale</th><th>Attendu</th></tr></thead><tbody>`;
+  withPlan.slice().sort((a,b)=>b.cP-a.cP).forEach(r=>{
+    const ts=pct(r.wR,r.wP), td=pct(r.cR,r.cP), tc=pct(r.cR,r.tP), at=pct(r.cP,r.tP);
+    const badge=(p,c)=>`<span style="display:inline-block;min-width:42px;padding:2px 0;border-radius:10px;text-align:center;background:${c};color:#fff;font-weight:800">${p!=null?p+'%':'—'}</span>`;
+    h+=`<tr style="border-top:1px solid #F0F2EE;text-align:right;cursor:pointer" onclick="selProd.value='${r.pr}';render();"><td style="text-align:left;padding:5px 4px;font-weight:700;color:#333">${r.name}</td><td>${fmtN(r.wP)}</td><td>${fmtN(r.wR)}</td><td>${badge(ts,col(ts))}</td><td>${fmtN(r.cR)}</td><td>${fmtN(r.cP)}</td><td>${badge(td,col(td))}</td><td><b style="color:${col(tc!=null&&at?tc/at*100:null)}">${tc!=null?tc+'%':'—'}</b></td><td style="color:#1F4E79">${at!=null?at+'%':'—'}</td></tr>`;
+  });
+  h+=`<tr style="border-top:2px solid #2F6B2F;text-align:right;font-weight:800"><td style="text-align:left;padding:5px 4px">TOTAL COOP</td><td>${fmtN(T.wP)}</td><td>${fmtN(T.wR)}</td><td>${tSem!=null?tSem+'%':'—'}</td><td>${fmtN(T.cR)}</td><td>${fmtN(T.cP)}</td><td>${tDate!=null?tDate+'%':'—'}</td><td>${tCamp!=null?tCamp+'%':'—'}</td><td style="color:#1F4E79">${att!=null?att+'%':'—'}</td></tr>`;
+  h+=`</tbody></table>`;
+  if(noPlan.length) h+=`<div style="font-size:10px;color:#777;margin-top:8px">Apports hors planning (non comptés dans les taux) : ${noPlan.map(r=>r.name+' '+fmtN(r.cR)).join(' · ')}</div>`;
+  h+=`</div></div></div>`;
+  return h;
+}
+
 function renderDashboard(){
   window.WEEKS = WEEKS_ALL;
   document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');
@@ -5770,9 +5817,10 @@ function renderDashboard(){
   document.getElementById('tbl').innerHTML='';
 
   if(selP==='ALL'){
-    document.getElementById('kpis').innerHTML = `<div class="kpi"><div class="l">Sélection requise</div><div class="v" style="font-size:12px">Choisissez un producteur</div><div class="s">dans le filtre en haut de page</div></div>`;
+    document.getElementById('kpis').innerHTML = `<div class="kpi"><div class="l">Vue globale COOP</div><div class="v" style="font-size:12px">Choisissez un producteur</div><div class="s">dans le filtre en haut de page pour son détail</div></div>`;
     const div=document.createElement('div'); div.id='dash-area';
-    div.innerHTML = `<div class="tbl-card" style="padding:30px;text-align:center;color:#888">
+    const wkOpts=SUIVI_WEEKS_DONE.filter(w=>WEEKS_ALL.includes(w)).sort((a,b)=>b-a);
+    div.innerHTML = `<div class="dash-no-print" style="margin-bottom:10px"><label style="font-size:10px;color:#555;display:block">Semaine</label><select onchange="setDashWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${wkOpts.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>`+renderCoopGlobal()+`<div class="tbl-card" style="padding:30px;text-align:center;color:#888">
       <div style="font-size:13px;margin-bottom:14px">Sélectionnez un producteur dans le filtre "Tous les producteurs" en haut de page pour afficher son tableau de bord.</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
         ${ACTIVE_PRODS.map(p=>`<button onclick="selProd.value='${p}';render();" style="padding:6px 12px;border:1px solid #ccc;border-radius:5px;background:#fff;cursor:pointer;font-size:11px">${PROD_SHORT[p]||p}</button>`).join('')}
