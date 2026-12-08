@@ -160,6 +160,7 @@ tr.grand-tot td.sub{background:#1F4E79;color:#fff}
   <div class="smtab tab-plan" onclick="setSection('PROJ',this)">📈 Projection</div>
   <div class="smtab tab-plan" onclick="setSection('SYN',this)">📊 Synthèse</div>
   <div class="smtab tab-plan" onclick="setSection('DASH',this)">📋 Tableau de Bord</div>
+  <div class="smtab tab-suivi" onclick="setSection('SPROD',this)">📋 Tableau de bord - suivi producteur</div>
   <div class="smtab tab-suivi" onclick="setSection('SUIVI',this)">📈 Suivi Campagne</div>
   <div class="smtab tab-suivi" onclick="setSection('REND',this)">🌱 Analyse Rendement</div>
   <div class="smtab tab-suivi" onclick="setSection('FACT',this)">🧾 Facture Plant</div>
@@ -374,7 +375,7 @@ function initItems(){
     DIV_VARS.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;grpDiv.appendChild(o);});
     return;
   }
-  if(section==='SUIVI'||section==='DASH'||section==='AGR'||section==='LIT'||section==='BILAN'||section==='CLST'||section==='FAM') {
+  if(section==='SUIVI'||section==='DASH'||section==='SPROD'||section==='AGR'||section==='LIT'||section==='BILAN'||section==='CLST'||section==='FAM') {
     selItem.innerHTML='<option value="ALL">Toutes les variétés</option>';
     selItem.disabled=true;
     return;
@@ -449,6 +450,7 @@ function setSection(s,el){
   if(s!=='REND'){ const rf=document.getElementById('rend-area'); if(rf) rf.remove(); }
   if(s!=='FACT'){ const ff=document.getElementById('fact-area'); if(ff) ff.remove(); }
   if(s!=='DASH'){ const df=document.getElementById('dash-area'); if(df) df.remove(); }
+  if(s!=='SPROD'){ const spf=document.getElementById('sprod-area'); if(spf) spf.remove(); }
   if(s!=='AGR'){ const af=document.getElementById('agr-area'); if(af) af.remove(); }
   if(s!=='LIT'){ const lf=document.getElementById('lit-area'); if(lf) lf.remove(); }
   if(s!=='BILAN'){ const bf=document.getElementById('bilan-area'); if(bf) bf.remove(); }
@@ -460,7 +462,7 @@ function setSection(s,el){
   if(s!=='CONV'){ const cvf=document.getElementById('conv-area'); if(cvf) cvf.remove(); }
   { const ps=document.getElementById('pal-summary'); if(ps) ps.remove(); }
   if(s!=='CLE'){ const cs=document.getElementById('cle-synthese'); if(cs) cs.remove(); }
-  if(s!=='TAX' && s!=='THEO' && s!=='PROJ' && s!=='REND' && s!=='FACT' && s!=='DASH' && s!=='AGR' && s!=='LIT' && s!=='BILAN' && s!=='MTO' && s!=='CLST' && s!=='FAM' && s!=='HEBDO' && s!=='MAIL' && s!=='CONV'){ const tc=document.querySelector('.tbl-card'); if(tc) tc.style.display=''; }
+  if(s!=='TAX' && s!=='THEO' && s!=='PROJ' && s!=='REND' && s!=='FACT' && s!=='DASH' && s!=='SPROD' && s!=='AGR' && s!=='LIT' && s!=='BILAN' && s!=='MTO' && s!=='CLST' && s!=='FAM' && s!=='HEBDO' && s!=='MAIL' && s!=='CONV'){ const tc=document.querySelector('.tbl-card'); if(tc) tc.style.display=''; }
   const isCle=s==='CLE';
   const isSyn=s==='SYN';
   const isSuivi=s==='SUIVI';
@@ -478,6 +480,7 @@ function setSection(s,el){
   if(isSuivi){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');renderSuivi();return;}
   if(s==='REND'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderRendement();return;}
   if(s==='FACT'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderFacturePlant();return;}
+  if(s==='SPROD'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderSprod();return;}
   if(s==='DASH'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderDashboard();return;}
   if(s==='THEO'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderPlanTheo();return;}
   if(s==='PROJ'){document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');document.getElementById('bio-sub').style.display='none';document.getElementById('v-mode-btns').style.display='none';renderProjection();return;}
@@ -612,6 +615,7 @@ function render(){
   if(section==='CLE'){renderCle();return;}
   if(section==='REND'){renderRendement();return;}
   if(section==='FACT'){renderFacturePlant();return;}
+  if(section==='SPROD'){renderSprod();return;}
   if(section==='DASH'){renderDashboard();return;}
   if(section==='AGR'){renderAgreage();return;}
   if(section==='LIT'){renderLitige();return;}
@@ -5914,6 +5918,118 @@ async function sendDirectionPdfN8n(btn){
     alert('Erreur lors de l\'envoi du PDF : '+e.message);
     if(btn){ btn.textContent=origLabel; btn.disabled=false; }
   }
+}
+
+// ── Onglet « Tableau de bord - suivi producteur » : avancement détaillé de la campagne d'UN producteur ──
+let SPROD_PROD = null;
+function setSprodProd(v){ SPROD_PROD=v; renderSprod(); }
+function setSprodWeek(v){ DASH_WEEK = v==='' ? null : parseInt(v,10); renderSprod(); }
+function getSprodData(prod){
+  const allVars=[...SAL_VARS,...DIV_VARS], done=dashDoneWeeks();
+  const wk=dirWeek();
+  const real=(v,w)=>getSuiviVal(prod,v,w,'sal_pc')+getSuiviVal(prod,v,w,'sal_sr')+getSuiviVal(prod,v,w,'div');
+  const ix=wk!=null?WEEKS_ALL.indexOf(wk):-1;
+  // semaines utiles : de la 1re à la dernière semaine ayant du planning ou du réalisé
+  const weekTot=WEEKS_ALL.map(w=>({w,p:allVars.reduce((s,v)=>s+getPlanVal(prod,v,w),0),r:done.includes(w)?allVars.reduce((s,v)=>s+real(v,w),0):0,done:done.includes(w)}));
+  const used=weekTot.map((x,i)=>(x.p>0||x.r>0)?i:-1).filter(i=>i>=0);
+  const weeks=used.length?weekTot.slice(used[0],used[used.length-1]+1):[];
+  let cp=0,cr=0; weeks.forEach(x=>{ cp+=x.p; x.cp=cp; if(x.done){ cr+=x.r; x.cr=cr; } else x.cr=null; });
+  const vars=allVars.map(v=>{
+    let tP=0,dP=0,dR=0,wP=0,wR=0;
+    WEEKS_ALL.forEach(w=>{ const pl=getPlanVal(prod,v,w); tP+=pl; if(done.includes(w)){ dP+=pl; dR+=real(v,w); } if(w===wk){ wP=pl; wR=real(v,w); } });
+    return {v,tP,dP,dR,wP,wR,fam:SAL_VARS.includes(v)?'Salades':'Diversification'};
+  }).filter(o=>o.tP>0||o.dR>0).sort((a,b)=>b.tP-a.tP||b.dR-a.dR);
+  const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
+  const T={tP:sum(vars,'tP'),dP:sum(vars,'dP'),dR:sum(vars,'dR'),wP:sum(vars,'wP'),wR:sum(vars,'wR')};
+  // agréage par semaine
+  const agrW=[];
+  done.slice().sort((a,b)=>WEEKS_ALL.indexOf(a)-WEEKS_ALL.indexOf(b)).forEach(w=>{
+    const st=(AGREAGE_STATS[prod]||{})[w];
+    const ls=AGREAGE_DATA.filter(l=>l.prod===prod&&agrSem(l)===w);
+    if(!st&&!ls.length) return;
+    const c=re=>ls.filter(l=>re.test(l.dec||'')).length;
+    agrW.push({w,n:st&&st.n!==undefined?st.n:null,ok:st&&st.n!==undefined?st.nOk:null,res:ls.filter(l=>!l.dec||/^r[eé]serve/i.test(l.dec)).length,decl:c(/d[eé]class/i),refus:c(/refus/i),nonrecu:c(/non re/i)});
+  });
+  const nextW=ix>=0?weekTot.filter(x=>WEEKS_ALL.indexOf(x.w)>ix&&x.p>0).slice(0,4):[];
+  return {prod,wk,done,weeks,vars,T,agrW,nextW};
+}
+function renderSprod(){
+  window.WEEKS = WEEKS_ALL;
+  document.querySelectorAll('.chart-card').forEach(el=>el.style.display='none');
+  const main=document.querySelector('.main'), tblCard=document.querySelector('.tbl-card');
+  const old=document.getElementById('sprod-area'); if(old) old.remove();
+  tblCard.style.display='none'; document.getElementById('tbl').innerHTML='';
+  if(!SPROD_PROD||!ACTIVE_PRODS.includes(SPROD_PROD)) SPROD_PROD=(ACTIVE_PRODS.includes(selProd.value)?selProd.value:ACTIVE_PRODS[0]);
+  const prod=SPROD_PROD, name=PROD_SHORT[prod]||prod;
+  const wkOpts=SUIVI_WEEKS_DONE.filter(w=>WEEKS_ALL.includes(w)).sort((a,b)=>b-a);
+  let h=`<div class="dash-no-print" style="background:#EBF5FB;border:1px solid #BDD7EE;border-radius:8px;padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+    <div><label style="font-size:10px;color:#555;display:block">Producteur</label><select onchange="setSprodProd(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:200px">${ACTIVE_PRODS.map(p=>`<option value="${p}"${p===prod?' selected':''}>${PROD_SHORT[p]||p}</option>`).join('')}</select></div>
+    <div><label style="font-size:10px;color:#555;display:block">Semaine</label><select onchange="setSprodWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${wkOpts.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>
+  </div>`;
+  const D=getSprodData(prod);
+  if(D.wk==null){ h+='<div class="tbl-card" style="padding:20px;color:#8A5A1E">⚠ Aucun apport réalisé importé.</div>'; }
+  else h+=renderSprodBody(D,name);
+  const div=document.createElement('div'); div.id='sprod-area'; div.innerHTML=h; main.appendChild(div);
+  document.getElementById('tbl-note').textContent='Tableau de bord — suivi détaillé de la campagne d\'un producteur';
+}
+function renderSprodBody(D,name){
+  const wk=D.wk, T=D.T, prod=D.prod;
+  const pct=(a,b)=>b>0?Math.round(a/b*100):null;
+  const fmtN=n=>Math.round(n).toLocaleString('fr-FR');
+  const col=p=>p==null?'#9AA39A':p>=90?'#2E7D32':p>=70?'#E08A1E':'#C0392B';
+  const tSem=pct(T.wR,T.wP), tDate=pct(T.dR,T.dP), tCamp=pct(T.dR,T.tP), att=pct(T.dP,T.tP), ecart=T.dR-T.dP;
+  const ring=(p,size,attendu)=>{
+    const r=size/2-7, c=2*Math.PI*r, v=p==null?0:Math.max(0,Math.min(100,p)), cx=size/2;
+    const cc=(attendu&&p!=null)?col(p/attendu*100):col(p);
+    let tick='';
+    if(attendu){ const ang=(Math.min(100,attendu)/100*360-90)*Math.PI/180; tick=`<line x1="${(cx+(r-6)*Math.cos(ang)).toFixed(1)}" y1="${(cx+(r-6)*Math.sin(ang)).toFixed(1)}" x2="${(cx+(r+6)*Math.cos(ang)).toFixed(1)}" y2="${(cx+(r+6)*Math.sin(ang)).toFixed(1)}" stroke="#1F4E79" stroke-width="2.5" stroke-linecap="round"/>`; }
+    return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0;margin:0 auto"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block"><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="#E8EDE4" stroke-width="7"/><circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="${cc}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c*v/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${cx} ${cx})"/>${tick}</svg><div style="position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size/4)}px;font-weight:800;color:${cc}">${p!=null?p+'%':'—'}</div></div>`;
+  };
+  const card=(accent,title,inner,txt,sub)=>`<div style="flex:1;min-width:0;background:#fff;border:1px solid #E3E9DE;border-top:4px solid ${accent};border-radius:10px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06);text-align:center"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${accent};text-align:left">${title}</div><div style="margin-top:10px">${inner}</div><div style="font-size:10.5px;color:#444;line-height:1.5;margin-top:8px">${txt}</div><div style="font-size:9px;color:#777;margin-top:6px">${sub}</div></div>`;
+  const sect=(t,inner,flex)=>`<div style="${flex?'flex:'+flex+';min-width:0;':''}background:#fff;border:1px solid #E3E9DE;border-radius:10px;padding:12px 14px;margin-bottom:12px"><div style="font-size:13px;font-weight:800;color:#2F6B2F;margin-bottom:8px">${t}</div>${inner}</div>`;
+  const badge=p=>`<span style="display:inline-block;min-width:38px;padding:1px 0;border-radius:9px;text-align:center;background:${col(p)};color:#fff;font-weight:800;font-size:10px">${p!=null?p+'%':'—'}</span>`;
+  const photo=PROD_PHOTOS[prod];
+  let h=`<div class="tbl-card" id="sprod-fiche" style="background:#F6F8F3;padding:0;overflow:hidden;font-family:'Segoe UI',Calibri,Arial,sans-serif">`;
+  h+=`<div style="background:#2F6B2F;padding:16px 26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap">`+(photo?`<img src="${photo}" style="width:64px;height:64px;object-fit:cover;border-radius:32px;border:3px solid #fff">`:'')+`<div><div style="font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#CFE6B8">Suivi détaillé de campagne · Hiver 2026-27</div><div style="font-size:28px;font-weight:800;color:#fff;line-height:1.1">${name}</div></div><div style="flex:1"></div><div style="background:#F2A63B;color:#fff;font-weight:800;font-size:18px;padding:8px 18px;border-radius:22px">Semaine ${wk}</div></div>`;
+  // 1. anneaux
+  h+=`<div style="display:flex;gap:12px;padding:14px">`;
+  h+=card('#2E7D32','Réalisation semaine',ring(tSem,76),`<b>${fmtN(T.wR)}</b> réalisé / <b>${fmtN(T.wP)}</b> planifié`,'Apports S'+wk+' vs planning');
+  h+=card('#16766B','Avancement à date',ring(tDate,76),`<b>${fmtN(T.dR)}</b> réalisé / <b>${fmtN(T.dP)}</b> planifié à date`,'Cumul depuis le début de campagne');
+  h+=card('#1F4E79','Campagne totale',ring(tCamp,76,att),`<b>${fmtN(T.dR)}</b> réalisé / <b>${fmtN(T.tP)}</b> planning total<br><span style="color:#1F4E79;font-weight:700">▏attendu à date : ${att!=null?att+'%':'—'}</span>`,'Le trait bleu = part du planning attendue à ce jour');
+  h+=card(ecart<0?'#C0392B':'#2E7D32','Écart à date',`<div style="font-size:30px;font-weight:800;color:${ecart<0?'#C0392B':'#2E7D32'};line-height:76px">${ecart>0?'+':''}${fmtN(ecart)}</div>`,ecart<0?'pièces de retard sur le planifié à date':'pièces d\'avance sur le planifié à date',`Reste à livrer sur la campagne : <b>${fmtN(Math.max(0,T.tP-T.dR))}</b>`);
+  h+=`</div><div style="padding:0 14px">`;
+  // 2. graphiques
+  const W=520,H=190,pl=44,pr=10,pt=10,pb=24;
+  const ws=D.weeks;
+  let bars='',cum='';
+  if(ws.length>1){
+    const mxB=Math.max(1,...ws.map(x=>Math.max(x.p,x.r))), n=ws.length, bw=(W-pl-pr)/n;
+    const Yb=v=>pt+(H-pt-pb)*(1-v/mxB);
+    bars=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block">`+[0,0.5,1].map(f=>`<line x1="${pl}" x2="${W-pr}" y1="${Yb(mxB*f).toFixed(1)}" y2="${Yb(mxB*f).toFixed(1)}" stroke="#EEF1EC"/><text x="${pl-4}" y="${(Yb(mxB*f)+3).toFixed(1)}" text-anchor="end" font-size="9" fill="#888">${fmtN(mxB*f/1000)}k</text>`).join('')
+      +ws.map((x,i)=>{ const x0=pl+i*bw, sel=x.w===wk; return (sel?`<rect x="${x0.toFixed(1)}" y="${pt}" width="${bw.toFixed(1)}" height="${H-pt-pb}" fill="#FFF4DC"/>`:'')+`<rect x="${(x0+bw*0.12).toFixed(1)}" y="${Yb(x.p).toFixed(1)}" width="${(bw*0.38).toFixed(1)}" height="${(H-pb-Yb(x.p)).toFixed(1)}" fill="#F0B27A"${x.done?'':' opacity="0.55"'}/>`+(x.done?`<rect x="${(x0+bw*0.5).toFixed(1)}" y="${Yb(x.r).toFixed(1)}" width="${(bw*0.38).toFixed(1)}" height="${(H-pb-Yb(x.r)).toFixed(1)}" fill="#4C8C2B"/>`:'')+((i%Math.ceil(n/12)===0||sel)?`<text x="${(x0+bw/2).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="9" fill="${sel?'#C6790A':'#888'}" font-weight="${sel?800:400}">S${x.w}</text>`:''); }).join('')+`</svg>`;
+    const mxC=Math.max(1,ws[ws.length-1].cp,...ws.map(x=>x.cr||0));
+    const X=i=>pl+(W-pl-pr)*i/(n-1), Yc=v=>pt+(H-pt-pb)*(1-v/mxC);
+    const pts=(k,f)=>ws.map((x,i)=>f(x)?X(i).toFixed(1)+','+Yc(x[k]).toFixed(1):null).filter(Boolean).join(' ');
+    const iSel=ws.findIndex(x=>x.w===wk);
+    cum=`<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block">`+[0,0.5,1].map(f=>`<line x1="${pl}" x2="${W-pr}" y1="${Yc(mxC*f).toFixed(1)}" y2="${Yc(mxC*f).toFixed(1)}" stroke="#EEF1EC"/><text x="${pl-4}" y="${(Yc(mxC*f)+3).toFixed(1)}" text-anchor="end" font-size="9" fill="#888">${fmtN(mxC*f/1000)}k</text>`).join('')
+      +`<polyline fill="none" stroke="#E08A1E" stroke-width="2.5" points="${pts('cp',()=>true)}"/><polyline fill="none" stroke="#2E7D32" stroke-width="2.5" points="${pts('cr',x=>x.cr!=null)}"/>`
+      +(iSel>=0?`<line x1="${X(iSel).toFixed(1)}" x2="${X(iSel).toFixed(1)}" y1="${pt}" y2="${H-pb}" stroke="#F2A63B" stroke-dasharray="3 3"/>`:'')
+      +ws.map((x,i)=>(i%Math.ceil(n/12)===0&&(n-1-i>=Math.ceil(n/12)/2||i===n-1))?`<text x="${X(i).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="9" fill="#888">S${x.w}</text>`:'').join('')+`</svg>`;
+  }
+  const leg='<div style="font-size:10px;color:#666;margin-top:2px"><span style="color:#E08A1E">■</span> Planifié &nbsp;<span style="color:#2E7D32">■</span> Réalisé</div>';
+  h+=`<div style="display:flex;gap:12px">`+sect('Apports par semaine — planifié vs réalisé',(bars||'<div style="font-size:11px;color:#888">Pas assez de semaines.</div>')+leg+'<div style="font-size:9.5px;color:#888">Semaine sélectionnée surlignée ; semaines à venir en pâle.</div>',1)+sect('Cumul sur toute la campagne',(cum||'')+leg+`<div style="font-size:9.5px;color:#888">La courbe planifiée va jusqu'au planning total (${fmtN(T.tP)}).</div>`,1)+`</div>`;
+  // 3. tableau variétés
+  const rowsV=D.vars.map(o=>{ const td=pct(o.dR,o.dP), tc=pct(o.dR,o.tP), at=pct(o.dP,o.tP), e=o.dR-o.dP, hors=o.tP===0;
+    return `<tr style="border-top:1px solid #F0F2EE;text-align:right"><td style="text-align:left;padding:4px 0;font-weight:700">${o.v}${hors?' <span style="font-size:9px;color:#7A7F78;font-weight:600">hors planning</span>':''}<div style="font-size:9px;color:#999;font-weight:400">${o.fam}</div></td><td>${fmtN(o.wP)}</td><td>${fmtN(o.wR)}</td><td>${fmtN(o.dP)}</td><td>${fmtN(o.dR)}</td><td style="font-weight:700;color:${e<0?'#C0392B':'#2E7D32'}">${e>0?'+':''}${fmtN(e)}</td><td style="text-align:center">${hors?'—':badge(td)}</td><td>${fmtN(o.tP)}</td><td style="text-align:center;white-space:nowrap">${hors?'—':'<b>'+(tc!=null?tc+'%':'—')+'</b> <span style="color:#1F4E79">/ '+(at!=null?at+'%':'—')+'</span>'}</td></tr>`; }).join('');
+  h+=sect('Détail par variété',`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase;text-align:right"><th style="text-align:left;padding:3px 0">Variété</th><th>S${wk} plan.</th><th>S${wk} réel</th><th>Planifié à date</th><th>Réalisé à date</th><th>Écart</th><th>À date</th><th>Planning total</th><th>Camp. / attendu</th></tr></thead><tbody>${rowsV}<tr style="border-top:2px solid #2F6B2F;text-align:right;font-weight:800"><td style="text-align:left;padding:4px 0">TOTAL</td><td>${fmtN(T.wP)}</td><td>${fmtN(T.wR)}</td><td>${fmtN(T.dP)}</td><td>${fmtN(T.dR)}</td><td style="color:${ecart<0?'#C0392B':'#2E7D32'}">${ecart>0?'+':''}${fmtN(ecart)}</td><td style="text-align:center">${badge(tDate)}</td><td>${fmtN(T.tP)}</td><td style="text-align:center"><b>${tCamp!=null?tCamp+'%':'—'}</b> <span style="color:#1F4E79">/ ${att!=null?att+'%':'—'}</span></td></tr></tbody></table>`);
+  // 4. semaine par semaine + à venir
+  const iW=WEEKS_ALL.indexOf(wk); let nFut=0; const wrows=D.weeks.filter(x=>{ if(x.done) return true; if(x.p<=0) return false; if(WEEKS_ALL.indexOf(x.w)>iW){ nFut++; return nFut<=6; } return true; }).map(x=>{ const t=x.done?pct(x.r,x.p):null, e=x.done&&x.cr!=null?x.cr-x.cp:null; const sel=x.w===wk;
+    return `<tr style="border-top:1px solid #F0F2EE;text-align:right;${sel?'background:#FFF4DC;font-weight:700':''}${x.done?'':'color:#999'}"><td style="text-align:left;padding:3px 0">S${x.w}${x.done?'':(WEEKS_ALL.indexOf(x.w)>iW?' <span style="font-size:9px">(à venir)</span>':' <span style="font-size:9px">(non importé)</span>')}</td><td>${fmtN(x.p)}</td><td>${x.done?fmtN(x.r):'—'}</td><td style="text-align:center">${x.done?badge(t):'—'}</td><td>${fmtN(x.cp)}</td><td>${x.cr!=null?fmtN(x.cr):'—'}</td><td style="color:${e==null?'#999':e<0?'#C0392B':'#2E7D32'}">${e!=null?(e>0?'+':'')+fmtN(e):'—'}</td></tr>`; }).join('');
+  const agr=D.agrW.map(x=>{ const p=x.n?Math.round(x.ok/x.n*100):null; return `<tr style="border-top:1px solid #F0F2EE;text-align:right${x.w===wk?';background:#FFF4DC;font-weight:700':''}"><td style="text-align:left;padding:3px 0">S${x.w}</td><td>${x.n!=null?fmtN(x.n):'—'}</td><td style="text-align:center">${x.n?badge(p):'—'}</td><td>${x.res}</td><td>${x.decl}</td><td>${x.refus}</td><td>${x.nonrecu}</td></tr>`; }).join('');
+  h+=`<div style="display:flex;gap:12px;align-items:flex-start">`+sect('Semaine par semaine',`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase;text-align:right"><th style="text-align:left;padding:3px 0">Sem.</th><th>Planifié</th><th>Réalisé</th><th>Taux</th><th>Cumul plan.</th><th>Cumul réel</th><th>Écart cumulé</th></tr></thead><tbody>${wrows}</tbody></table>`,1.3)
+    +sect('Qualité agréage',agr?`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase;text-align:right"><th style="text-align:left;padding:3px 0">Sem.</th><th>Agréés</th><th>Conf.</th><th>Rés.</th><th>Décl.</th><th>Refus</th><th>NR</th></tr></thead><tbody>${agr}</tbody></table><div style="font-size:9px;color:#888;margin-top:4px">Conf. = % d'apports sans réserve · Rés. = réserves · NR = non reçus</div>`:'<div style="font-size:11px;color:#888">Aucune donnée d\'agréage importée pour ce producteur.</div>',1)+`</div>`;
+  h+=`</div><div style="text-align:right;font-size:9.5px;color:#999;padding:0 14px 10px">UNI-VERT — Suivi de campagne · Généré le ${new Date().toLocaleDateString('fr-FR')}</div></div>`;
+  return h;
 }
 
 function renderDashboard(){
