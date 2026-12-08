@@ -345,7 +345,7 @@ async function importAllData(input){
   }
 }
 
-window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadProdEmailsSB();loadMelangeRules();loadAgreageLS();loadAgreageSB();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
+window.addEventListener('load',()=>{loadSurfacesLS();loadSuiviLS();loadFromSupabase();loadSuiviFromSupabase();loadRendementLS();loadAchatsPlantsLS();loadFacturesImporteesLS();loadProdEmailsLS();loadProdEmailsSB();loadMelangeRules();loadAgreageLS();loadAgreageSB();loadPassagesSB();loadLitigeLS();loadPppLS();loadConversionLS();loadPalFactorsLS();loadPalLossLS();});
 
 document.getElementById('last-upd').textContent='N-1 · '+new Date().toLocaleDateString('fr-FR');
 
@@ -5775,6 +5775,15 @@ function renderDashConformite(prod, d){
 }
 
 // ── Tableau de bord DIRECTION (coopérative, producteurs adhérents avec planning) ──
+// Passages de la technicienne (appli Tours de Culture) : résumé par producteur déposé chaque jour par n8n dans suivi_realise (id='passages')
+let PASSAGES_DATA = null;
+async function loadPassagesSB(){
+  try{
+    const rows=await sbFetch('/rest/v1/suivi_realise?id=eq.passages&select=data');
+    if(rows&&rows[0]&&rows[0].data&&rows[0].data.byProd){ PASSAGES_DATA=rows[0].data; if(section==='DASH') renderDashboard(); }
+  }catch(e){ console.error('Supabase load error (passages):',e); }
+}
+function daysSince(iso){ if(!iso) return null; const d=new Date(iso+'T12:00:00'); return Math.floor((Date.now()-d.getTime())/86400000); }
 function dirWeek(){
   const done=dashDoneWeeks();
   if(!done.length) return null;
@@ -5861,17 +5870,18 @@ function renderDirectionDashboard(){
   const rows=D.withPlan.map(x=>({...x,e:x.cR-x.cP,td:pct(x.cR,x.cP),ts:pct(x.wR,x.wP),tc:pct(x.cR,x.tP),at:pct(x.cP,x.tP)})).sort((a,b)=>a.e-b.e);
   const maxAbs=Math.max(1,...rows.map(r=>Math.abs(r.e)));
   const badge=(p)=>`<span style="display:inline-block;min-width:38px;padding:1px 0;border-radius:9px;text-align:center;background:${col(p)};color:#fff;font-weight:800;font-size:10px">${p!=null?p+'%':'—'}</span>`;
-  const tbl=`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase"><th style="text-align:left;padding:3px 0">Producteur</th><th>Écart à date (pièces)</th><th style="text-align:right">Sem. S${wk}</th><th>À date</th><th>Camp. / attendu</th></tr></thead><tbody>`+rows.map(r=>{ const w=Math.round(Math.abs(r.e)/maxAbs*100); return `<tr style="border-top:1px solid #F0F2EE"><td style="padding:4px 0;font-weight:700">${r.name}</td><td style="width:36%"><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;background:#F2F4F0;border-radius:4px;position:relative"><div style="position:absolute;${r.e<0?'right':'left'}:50%;width:${w/2}%;height:8px;background:${r.e<0?'#C0392B':'#2E7D32'};border-radius:4px"></div><div style="position:absolute;left:50%;top:-2px;width:1px;height:12px;background:#999"></div></div><span style="width:56px;text-align:right;font-weight:700;color:${r.e<0?'#C0392B':'#2E7D32'}">${r.e>0?'+':''}${fmtN(r.e)}</span></div></td><td style="text-align:right">${badge(r.ts)}</td><td style="text-align:center">${badge(r.td)}</td><td style="text-align:center;white-space:nowrap"><b>${r.tc!=null?r.tc+'%':'—'}</b> <span style="color:#1F4E79">/ ${r.at!=null?r.at+'%':'—'}</span></td></tr>`;}).join('')+`</tbody></table>`;
+  const tbl=`<table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr style="color:#7A7F78;font-size:9px;text-transform:uppercase"><th style="text-align:left;padding:3px 0">Producteur</th><th>Écart à date (pièces)</th><th style="text-align:right">Sem. S${wk}</th><th>À date</th><th>Camp. / attendu</th><th title="Visites de la technicienne depuis le début de campagne">Visites tech.</th></tr></thead><tbody>`+rows.map(r=>{ const ps=(PASSAGES_DATA&&PASSAGES_DATA.byProd&&PASSAGES_DATA.byProd[r.pr])||null; const dsl=ps?daysSince(ps.last):null; const psHtml=PASSAGES_DATA?(ps?`<b>${ps.visites}</b> <span style="color:#888;font-size:9px">· dernier il y a ${dsl}j</span>`:'<b style="color:#C0392B">0</b>'):'—'; const w=Math.round(Math.abs(r.e)/maxAbs*100); return `<tr style="border-top:1px solid #F0F2EE"><td style="padding:4px 0;font-weight:700">${r.name}</td><td style="width:36%"><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;background:#F2F4F0;border-radius:4px;position:relative"><div style="position:absolute;${r.e<0?'right':'left'}:50%;width:${w/2}%;height:8px;background:${r.e<0?'#C0392B':'#2E7D32'};border-radius:4px"></div><div style="position:absolute;left:50%;top:-2px;width:1px;height:12px;background:#999"></div></div><span style="width:56px;text-align:right;font-weight:700;color:${r.e<0?'#C0392B':'#2E7D32'}">${r.e>0?'+':''}${fmtN(r.e)}</span></div></td><td style="text-align:right">${badge(r.ts)}</td><td style="text-align:center">${badge(r.td)}</td><td style="text-align:center;white-space:nowrap"><b>${r.tc!=null?r.tc+'%':'—'}</b> <span style="color:#1F4E79">/ ${r.at!=null?r.at+'%':'—'}</span></td><td style="text-align:center;white-space:nowrap">${psHtml}</td></tr>`;}).join('')+`</tbody></table>`;
   const al=[];
   rows.filter(r=>r.cP>0&&r.cR===0).forEach(r=>al.push(['#C0392B',`<b>${r.name}</b> : aucune livraison pour ${fmtN(r.cP)} pièces planifiées à date`]));
   rows.filter(r=>r.cR>0&&r.td!=null&&r.td<70&&r.cP>=5000).forEach(r=>al.push(['#E08A1E',`<b>${r.name}</b> : ${r.td}% du planifié à date (${fmtN(r.e)} pièces)`]));
+  if(PASSAGES_DATA){ rows.filter(r=>r.td!=null&&r.td<70&&r.cP>=5000).forEach(r=>{ const ps=(PASSAGES_DATA.byProd||{})[r.pr]; const dsl=ps?daysSince(ps.last):null; if(!ps) al.push(['#8E5BB5',`<b>${r.name}</b> : en retard et aucune visite technicienne depuis le début de campagne`]); else if(dsl>14) al.push(['#8E5BB5',`<b>${r.name}</b> : en retard, dernière visite technicienne il y a ${dsl} jours`]); }); }
   rows.filter(r=>r.wP>=3000&&r.ts!=null&&r.ts<50&&r.wR>0).forEach(r=>al.push(['#E08A1E',`<b>${r.name}</b> : seulement ${r.ts}% du planifié en S${wk}`]));
   rows.filter(r=>r.td!=null&&r.td>=110&&r.cP>=5000).forEach(r=>al.push(['#2E7D32',`<b>${r.name}</b> : en avance (${r.td}% du planifié à date)`]));
   if(D.noPlan.length) al.push(['#7A7F78',`Apports hors planning : ${D.noPlan.map(r=>r.name+' '+fmtN(r.cR)).join(' · ')}`]);
   if(D.q.has&&D.q.nRefus) al.push(['#943126',`Refus agréage S${wk} : ${Object.entries(D.q.refusByProd).map(([k,n])=>k+' ('+n+')').join(', ')}`]);
-  const alHtml=al.length?al.slice(0,9).map(a=>`<div style="display:flex;gap:7px;font-size:10.5px;line-height:1.4;margin-bottom:5px"><span style="width:8px;height:8px;border-radius:4px;background:${a[0]};margin-top:4px;flex-shrink:0"></span><span>${a[1]}</span></div>`).join(''):'<div style="font-size:11px;color:#2E7D32">Rien à signaler.</div>';
+  const alHtml=al.length?al.slice(0,12).map(a=>`<div style="display:flex;gap:7px;font-size:10.5px;line-height:1.4;margin-bottom:5px"><span style="width:8px;height:8px;border-radius:4px;background:${a[0]};margin-top:4px;flex-shrink:0"></span><span>${a[1]}</span></div>`).join(''):'<div style="font-size:11px;color:#2E7D32">Rien à signaler.</div>';
   h+=`<div style="display:flex;gap:12px;padding:0 14px 14px">`+sect('Producteurs adhérents — classés par écart à date',tbl,1.6)+sect('Points d\'attention',alHtml,1)+`</div>`;
-  h+=`<div style="text-align:right;font-size:9.5px;color:#999;padding:0 14px 10px">UNI-VERT — Suivi de campagne · Producteurs adhérents avec planning · Généré le ${new Date().toLocaleDateString('fr-FR')}</div></div>`;
+  h+=`<div style="text-align:right;font-size:9.5px;color:#999;padding:0 14px 10px">UNI-VERT — Suivi de campagne · Producteurs adhérents avec planning · Visites tech. = jours de visite de la technicienne (appli Tours de Culture) depuis le ${PASSAGES_DATA&&PASSAGES_DATA.since?PASSAGES_DATA.since.split('-').reverse().join('/'):'début de campagne'} · Généré le ${new Date().toLocaleDateString('fr-FR')}</div></div>`;
   return h;
 }
 function buildDirectionMailBody(){
