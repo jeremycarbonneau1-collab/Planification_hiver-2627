@@ -4767,7 +4767,8 @@ async function loadProdEmailsSB(){
     saveProdEmailsLS();
     if(pushBack) saveProdEmailsSB();
     const el=document.getElementById('dash-email-input');
-    if(el && typeof selProd!=='undefined' && PROD_EMAILS[selProd.value]) el.value=PROD_EMAILS[selProd.value];
+    const kp=(section==='SPROD'&&SPROD_PROD)?SPROD_PROD:(typeof selProd!=='undefined'?selProd.value:null);
+    if(el && kp && PROD_EMAILS[kp]) el.value=PROD_EMAILS[kp];
   }catch(e){ console.warn('Emails producteurs : lecture Supabase impossible', e); }
 }
 
@@ -5932,6 +5933,60 @@ async function sendDirectionPdfN8n(btn){
 
 // ── Onglet « Tableau de bord - suivi producteur » : avancement détaillé de la campagne d'UN producteur ──
 let SPROD_PROD = null;
+function exportSprodPDF(){
+  const D=getSprodData(SPROD_PROD); const name=PROD_SHORT[SPROD_PROD]||SPROD_PROD;
+  const prevTitle=document.title;
+  document.title=`Suivi de campagne - ${name}${D.wk?' - Semaine '+D.wk:''}`;
+  document.body.classList.add('dash-printing');
+  const cleanup=()=>{ document.body.classList.remove('dash-printing'); document.title=prevTitle; window.removeEventListener('afterprint',cleanup); };
+  window.addEventListener('afterprint',cleanup);
+  window.print();
+  setTimeout(cleanup,60000);
+}
+function buildSprodMailBody(prod,wk){
+  return `Bonjour,
+
+Veuillez trouver ci-joint le suivi détaillé de votre campagne hiver 2026-27${wk?' à la semaine '+wk:''} : apports réalisés par rapport à votre planification, avancement à date et sur la campagne totale, détail par variété et qualité d'agréage.
+
+N'hésitez pas à me contacter pour toute question ou pour en discuter.
+
+Cordialement,
+L'équipe Achat UNI-VERT`;
+}
+async function sendSprodPdfN8n(btn){
+  const prod=SPROD_PROD, pname=PROD_SHORT[prod]||prod;
+  const email=(PROD_EMAILS[prod]||'').trim();
+  if(!email){ alert('Renseignez d\'abord l\'email du producteur (champ ci-dessus) avant d\'envoyer.'); return; }
+  const el=document.getElementById('dash-print-area');
+  if(!el){ alert('Tableau de bord introuvable — rechargez la page.'); return; }
+  const wk=getSprodData(prod).wk;
+  const origLabel=btn?btn.textContent:'';
+  if(btn){ btn.disabled=true; btn.textContent='⏳ Génération du PDF...'; }
+  try{
+    const canvas=await html2canvas(el,{scale:2,useCORS:true,backgroundColor:'#ffffff'});
+    const imgData=canvas.toDataURL('image/jpeg',0.92);
+    const {jsPDF}=window.jspdf;
+    const pdf=new jsPDF({orientation:'p',unit:'mm',format:'a4'});
+    const pageW=pdf.internal.pageSize.getWidth(), pageH=pdf.internal.pageSize.getHeight();
+    const imgW=pageW, imgH=canvas.height*imgW/canvas.width;
+    let heightLeft=imgH, position=0;
+    pdf.addImage(imgData,'JPEG',0,position,imgW,imgH); heightLeft-=pageH;
+    while(heightLeft>0){ position=heightLeft-imgH; pdf.addPage(); pdf.addImage(imgData,'JPEG',0,position,imgW,imgH); heightLeft-=pageH; }
+    const pdfBase64=pdf.output('datauristring').split(',')[1];
+    const subject=`Suivi de campagne ${pname}${wk?' — Semaine S'+wk:''} — UNI-VERT`;
+    const body=buildSprodMailBody(prod,wk);
+    const filename=`Suivi_campagne_${pname.replace(/[^a-z0-9]+/gi,'_')}${wk?'_S'+wk:''}.pdf`;
+    const bodyHtml='<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;color:#222">'+String(body).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')+'</div>';
+    if(btn) btn.textContent='⏳ Envoi...';
+    const resp=await fetch(N8N_DASHBOARD_EMAIL_WEBHOOK,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:N8N_DASHBOARD_EMAIL_TOKEN,to:email,cc:DASH_MAIL_CC,prod:pname,subject,html:bodyHtml,filename,pdf_base64:pdfBase64})});
+    if(!resp.ok) throw new Error(`Webhook n8n : HTTP ${resp.status} — ${await resp.text()}`);
+    if(btn){ btn.textContent='✓ Envoyé à '+email+(DASH_MAIL_CC?' (cc '+DASH_MAIL_CC+')':''); setTimeout(()=>{btn.textContent=origLabel;btn.disabled=false;},4000); }
+  }catch(e){
+    console.error('sendSprodPdfN8n',e);
+    alert('Erreur lors de l\'envoi du PDF : '+e.message);
+    if(btn){ btn.textContent=origLabel; btn.disabled=false; }
+  }
+}
 function setSprodProd(v){ SPROD_PROD=v; renderSprod(); }
 function setSprodWeek(v){ DASH_WEEK = v==='' ? null : parseInt(v,10); renderSprod(); }
 function getSprodData(prod){
@@ -5975,10 +6030,15 @@ function renderSprod(){
   let h=`<div class="dash-no-print" style="background:#EBF5FB;border:1px solid #BDD7EE;border-radius:8px;padding:14px 18px;margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
     <div><label style="font-size:10px;color:#555;display:block">Producteur</label><select onchange="setSprodProd(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:200px">${ACTIVE_PRODS.map(p=>`<option value="${p}"${p===prod?' selected':''}>${PROD_SHORT[p]||p}</option>`).join('')}</select></div>
     <div><label style="font-size:10px;color:#555;display:block">Semaine</label><select onchange="setSprodWeek(this.value)" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:170px"><option value="">Auto (dernière semaine)</option>${wkOpts.map(w=>`<option value="${w}"${DASH_WEEK===w?' selected':''}>Semaine ${w}</option>`).join('')}</select></div>
+    <div><label style="font-size:10px;color:#555;display:block">Email producteur</label><input type="email" id="dash-email-input" value="${escAttr(PROD_EMAILS[prod]||'')}" onchange="updateProdEmail('${prod}')" placeholder="email@exemple.fr" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:220px"></div>
+    <div><label style="font-size:10px;color:#555;display:block">Copie (CC) — tous les envois</label><input type="email" id="dash-cc-input" value="${escAttr(DASH_MAIL_CC)}" onchange="updateDashMailCc()" placeholder="ex. nordine@uni-vert.com" style="padding:5px 8px;font-size:12px;border:1px solid #ccc;border-radius:4px;min-width:200px"></div>
+    <button onclick="exportSprodPDF()" style="padding:8px 16px;background:#1F4E79;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">🖨️ Exporter en PDF</button>
+    <button onclick="sendSprodPdfN8n(this)" style="padding:8px 16px;background:#0072C6;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:12px;font-weight:600">📤 Envoyer par mail (Gmail UNI-VERT)</button>
+    <span id="dash-email-status" style="font-size:10px;color:#888"></span>
   </div>`;
   const D=getSprodData(prod);
   if(D.wk==null){ h+='<div class="tbl-card" style="padding:20px;color:#8A5A1E">⚠ Aucun apport réalisé importé.</div>'; }
-  else h+=renderSprodBody(D,name);
+  else h+='<div id="dash-print-area">'+renderSprodBody(D,name)+'</div>';
   const div=document.createElement('div'); div.id='sprod-area'; div.innerHTML=h; main.appendChild(div);
   document.getElementById('tbl-note').textContent='Tableau de bord — suivi détaillé de la campagne d\'un producteur';
 }
